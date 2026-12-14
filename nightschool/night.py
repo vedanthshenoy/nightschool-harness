@@ -331,19 +331,32 @@ class Night:
                 if h["kept"]:
                     break
                 rejected += 1
-            hist = "\n".join(f"- {h['version']} ({'kept' if h['kept'] else 'rejected'}): {h['change']}" for h in self.st["history"][-12:])
+            hist = "\n".join(f"- {h['version']} ({'kept' if h['kept'] else 'rejected'}): {h['change']}"
+                             + (f"\n  Why it failed: {h['failed']}" if h.get("failed") else "") for h in self.st["history"][-12:])
             evidence, text = self.evidence(best, card), Harness(best).text()
             new, r = self.propose(lambda p: self.t.repair(text, evidence, hist, rejected >= 3, p), best)
             self.say(f"Repair {new.name}: {r['change'][:220]}")
             nc = self.score(new, new.name, beat=card)
             kept = len(nc.runs) == len(card.runs) and gate.better(nc, card)
             self.st["history"].append({"version": new.name, "from": best.name, "kept": kept, "diagnosis": r["diagnosis"], "change": r["change"],
-                                       "score": list(nc.key()), "was": list(card.key())})
+                                       "score": list(nc.key()), "was": list(card.key()), "failed": "" if kept else self.why_failed(new, nc)})
             if kept:
                 best, card = new, nc
                 self.st["best"] = best.name
             self.say(f"{new.name} {'kept' if kept else 'rejected'}")
             self.save()
+
+    def why_failed(self, h: Path, card: Card) -> str:
+        """A good idea can fail for a small reason. One line per failed attempt lets the next repair build on it."""
+        out = []
+        for k, s in card.runs.items():
+            if s.full:
+                continue
+            info = (read_json(self.dir / "runs" / h.name / f"{k.replace('#', '-s')}" / "score.json") or {}).get("info", {})
+            errs = list(dict.fromkeys(x[1:].strip() for x in s.detail.splitlines() if re.match(r"E\s+\w*(Error|Exception)", x)))
+            out.append(f"{k}: {s.passed}/{s.total} tests, " + ("finished" if s.done else f"stopped at {info.get('failed_step')}: {info.get('reason')}")
+                       + f", {info.get('calls', '?')} actions. " + " | ".join(errs)[:400])
+        return "\n  ".join(out[:4])
 
     def report_score(self, h: Path, card: Card) -> None:
         self.say(f"{h.name}: {card.key()[0]}/{len(card.runs)} training attempts fully correct")

@@ -77,6 +77,8 @@ checks.py   def check_fn(brief) -> list[str]. brief maps detail name -> text: th
             "X (stated in the request, so it wins; for everything else here: <default>)", so the first match in it is the valid one. Return [] if fine, otherwise specific,
             actionable problems the student can fix. Checks may run the student's script on small inputs they create in a
             temp directory, which is the best way to catch logic errors.
+            A check runs on a throwaway copy of the folder: every file it writes or changes is discarded. Only files written by
+            the student's actions or by tools in tools.py are delivered, so output files must come from one of those.
 Both run on Linux, Python 3.12, standard library only, no network.
 
 WHAT THIS STUDENT IS LIKE (measured)

@@ -172,6 +172,8 @@ class Night:
         raise TeacherError("could not write a valid hidden test for the original task")
 
     def add_cases(self, n: int, group: str) -> None:
+        if n < 1:
+            return
         added, problem = 0, ""
         for _ in range(5):
             self.tick()
@@ -369,6 +371,18 @@ class Night:
             runs = {tuple(k): self.attempt(best, best.name, *k) for k in self.st["runs"]}
             picks = list({c: (c, s) for c, s in runs}.values())[:3]
             results = "\n\n".join(self.result_text(best, c, s) for c, s in picks)
+            lost = self.evidence(best, self.seen(best), 2)  # the bar allows one lost attempt: it is the best hint on what to fix
+            if lost:
+                for k, s in self.seen(best).runs.items():
+                    cid, seed = k.split("#")
+                    if not s.full and [cid, int(seed)] not in self.st["runs"]:
+                        self.st["runs"].append([cid, int(seed)])
+                    if not s.full and cid in self.st["unseen"]:  # Claude is about to see it, so it is not unseen any more
+                        self.st["unseen"].remove(cid)
+                        self.st["train"].append(cid)
+                self.save()
+                self.add_cases(3 - len(self.st["unseen"]), "unseen")
+                results += "\n\nATTEMPTS THIS HARNESS STILL LOSES (fix their root cause first)\n" + lost
             hist = "\n".join(f"- {p['version']} ({'kept' if p['kept'] else 'rejected'}): {p['change']}" for p in pol if not p["good"])
             problem, v, text = "", None, Harness(best).text()
             for _ in range(4):
@@ -397,6 +411,14 @@ class Night:
             self.save()
         a = read_json(self.out / "active.json")
         self.finish("promoted", f"{a['version']} is ready: original {a['original']}, unseen {a['unseen']}, no Claude calls")
+
+    def seen(self, h: Path) -> Card:
+        """Every finished attempt of a harness version, from disk."""
+        c = Card()
+        for f in sorted((self.dir / "runs" / h.name).glob("*/score.json")):
+            d = read_json(f)
+            c.runs["#".join(f.parent.name.rsplit("-s", 1))] = Score(d["passed"], d["total"], d["detail"], d["info"]["completed"])
+        return c
 
     def result_text(self, h: Path, cid: str, seed: int) -> str:
         d = self.dir / "runs" / h.name / f"{cid}-s{seed}"

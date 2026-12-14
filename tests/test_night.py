@@ -37,6 +37,7 @@ class FakeTeacher:
 
     def review(self, h, results, hist, problem=""):
         self._c(); self.reviews = getattr(self, "reviews", 0) + 1
+        self.seen_results = results
         q = self.polish.pop(0) if getattr(self, "polish", None) else None
         return {"good": q is None, "problems": ["p"], "change": "c", "files": [] if q is None else [steps(q)]}
 
@@ -142,3 +143,13 @@ def test_unfinished_runs_block_promotion(go, monkeypatch):
                                                               "failed_step": "do"})
     n, st = go(FakeTeacher([3, 3]))
     assert [c["unseen"] for c in st["confirmations"]] == ["6/9", "9/9"] and st["status"] == "promoted" and st["best"] == "v002"
+
+
+def test_review_sees_the_attempt_that_was_lost(go, monkeypatch):
+    real = FakeStudent.run
+    monkeypatch.setattr(FakeStudent, "run", lambda self, *a: {**real(self, *a), "failed_step": "do",
+                                                              "completed": not (self.seed == 12 and (self.ws / "in.txt").read_text() == "word5")})
+    t = FakeTeacher([3])
+    n, st = go(t)
+    assert st["confirmations"][0]["unseen"] == "8/9" and st["status"] == "promoted" and "STILL LOSES" in t.seen_results and "#12" in t.seen_results
+    assert "v3" in st["train"] + st["unseen"] and len(st["unseen"]) == 3 and len(st["train"]) == 4

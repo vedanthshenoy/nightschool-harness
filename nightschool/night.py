@@ -80,7 +80,9 @@ class Night:
         try:
             self.prepare()
             self.baseline()
-            self.learn()
+            if not (self.out / "active.json").exists():
+                self.learn()
+            self.polish()
         except UsageLimit as e:
             self.finish("usage limit", f"Claude's usage limit was reached: {e}")
             self.local_work()
@@ -341,6 +343,52 @@ class Night:
     def report_score(self, h: Path, card: Card) -> None:
         self.say(f"{h.name}: {card.key()[0]}/{len(card.runs)} training attempts fully correct")
 
+    def polish(self, rounds: int = 3) -> None:
+        """Passing tests is not the same as good work. Claude reviews finished results; a fix must still pass everything."""
+        pol = self.st.setdefault("polish", [])
+        while len(pol) < rounds and not (pol and pol[-1]["good"]):
+            best = self.out / read_json(self.out / "active.json")["version"]
+            runs = {tuple(k): self.attempt(best, best.name, *k) for k in self.st["runs"]}
+            picks = list({c: (c, s) for c, s in runs}.values())[:3]
+            results = "\n\n".join(self.result_text(best, c, s) for c, s in picks)
+            hist = "\n".join(f"- {p['version']} ({'kept' if p['kept'] else 'rejected'}): {p['change']}" for p in pol if not p["good"])
+            problem, v, text = "", None, Harness(best).text()
+            for _ in range(4):
+                r = self.t.review(text, results, hist, problem)
+                if r["good"] or not r["files"]:
+                    break
+                v, problem = self.install(best, r["files"])
+                if v:
+                    break
+            entry = {"good": v is None, "problems": r["problems"], "change": r["change"], "version": v.name if v else best.name, "kept": False}
+            if v:
+                self.st["versions"].append(v.name)
+                self.save()
+                self.say(f"Review found: {'; '.join(r['problems'])[:300]}")
+                self.say(f"Polish {v.name}: {r['change'][:220]}")
+                ok = True
+                for k in self.st["runs"]:
+                    if not self.attempt(v, v.name, *k).full:
+                        ok = False
+                        break
+                entry["kept"] = ok and self.confirm(v, learn=False)
+                self.say(f"{v.name} {'kept' if entry['kept'] else 'rejected, ' + best.name + ' stays active'}")
+            else:
+                self.say("Review: the results are good enough to hand over")
+            pol.append(entry)
+            self.save()
+        a = read_json(self.out / "active.json")
+        self.finish("promoted", f"{a['version']} is ready: original {a['original']}, unseen {a['unseen']}, no Claude calls")
+
+    def result_text(self, h: Path, cid: str, seed: int) -> str:
+        d = self.dir / "runs" / h.name / f"{cid}-s{seed}"
+        ends = [o for o in map(json.loads, open(d / "trace.jsonl", encoding="utf8")) if o["kind"] == "step_end"]
+        given = {p.relative_to(self.case(cid) / "files") for p in (self.case(cid) / "files").rglob("*")}
+        new = [p for p in sorted((d / "ws").rglob("*")) if p.is_file() and p.relative_to(d / "ws") not in given]
+        return (f"##### {cid} seed {seed}\nREQUEST: {read_json(self.case(cid) / 'meta.json')['prompt']}\n"
+                f"FINAL MESSAGE: {ends[-1]['summary'] if ends else '(none)'}\n"
+                + "\n".join(f"--- {p.relative_to(d / 'ws').as_posix()}\n{clip(p.read_text('utf8', 'replace'), 9000)}" for p in new))
+
     def evidence(self, harness: Path, card: Card, limit: int = 3) -> str:
         out = []
         for k, s in sorted(card.runs.items(), key=lambda x: x[1].share):
@@ -352,7 +400,7 @@ class Night:
                        f"TEST FAILURES\n{s.detail[-3500:]}\nFINAL FILES\n{show_files(d / 'ws', 3500, 12000)}")
         return "\n\n".join(out)
 
-    def confirm(self, h: Path) -> bool:
+    def confirm(self, h: Path, learn: bool = True) -> bool:
         """Unseen variants, Claude switched off. A failed variant becomes training material and is replaced."""
         self.say(f"{h.name} passes all training attempts. Confirming on unseen variants with Claude switched off")
         self.t.offline = True
@@ -369,6 +417,8 @@ class Night:
             self.finish("promoted", f"{h.name} is ready: original {res['original']}, unseen {res['unseen']}, no Claude calls")
             return True
         self.say(f"Not ready: original {res['original']}, unseen {res['unseen']}")
+        if not learn:
+            return False
         for c, v in {"original": orig, **unseen}.items():
             self.st["runs"] += [[c, seed] for seed, s in zip(CONFIRM_SEEDS, v) if not s.full]
         failed = [c for c, v in unseen.items() if not all(s.full for s in v)]

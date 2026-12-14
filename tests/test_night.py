@@ -35,6 +35,11 @@ class FakeTeacher:
                         "reference": [{"path": "out.txt", "content": f"WORD{self.n}"}], "test": TEST, "stated_slots": []})
         return out
 
+    def review(self, h, results, hist, problem=""):
+        self._c(); self.reviews = getattr(self, "reviews", 0) + 1
+        q = self.polish.pop(0) if getattr(self, "polish", None) else None
+        return {"good": q is None, "problems": ["p"], "change": "c", "files": [] if q is None else [steps(q)]}
+
     def build(self, *a): self._c(); return {"rationale": "r", "files": [steps(self.q.pop(0))]}
 
     def repair(self, h, e, hist, stuck, problem=""):
@@ -122,3 +127,10 @@ def test_engine_failure_is_not_scored(go, monkeypatch):
     monkeypatch.setattr(FakeStudent, "run", boom)
     n, st = go(FakeTeacher([3]))
     assert st["status"] == "error" and not list((n.dir / "runs").rglob("score.json"))
+
+
+def test_polish_never_trades_correctness(go):
+    t = FakeTeacher([3]); t.polish = [2, 3]  # the first fix breaks one confirmation seed, the second is fine
+    n, st = go(t)
+    assert [(p["version"], p["kept"], p["good"]) for p in st["polish"]] == [("v002", False, False), ("v003", True, False), ("v003", False, True)]
+    assert json.loads((n.out / "active.json").read_text())["version"] == "v003" and st["status"] == "promoted"

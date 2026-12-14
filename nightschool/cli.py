@@ -83,6 +83,9 @@ def report(task: str) -> str:
             L.append(f"- {what}: {b['full']}/{b['of']} tasks fully correct ({b['share']:.0%} of hidden tests)")
     for c in st.get("confirmations", []):
         L.append(f"- {c['version']} with Claude off: original {c['original']}, unseen {c['unseen']}")
+    for p in st.get("polish", []):
+        L.append("- Review: good enough to hand over" if p["good"] else
+                 f"- Review change {p['version']} {'kept' if p['kept'] else 'rejected'}: {' '.join(p['change'].split())[:300]}")
     if st.get("local_only"):
         L.append(f"- Extra local runs after the usage limit: {st['local_only']}")
     L.append(f"- Claude calls: {use.get('claude_calls', '?')}, output tokens: {use.get('claude_output_tokens', '?')}")

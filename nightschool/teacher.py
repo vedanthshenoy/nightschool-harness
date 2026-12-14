@@ -267,6 +267,28 @@ FAILED ATTEMPTS (raw)
 {_again(problem)}''', obj(diagnosis=S, change=S, files=FILES))
 
 
+    def review(self, harness: str, results: str, history: str, problem: str = "") -> dict:
+        return self.call("review", f'''The harness below already makes a small local model pass every hidden test. Now judge the finished work the way the
+user would when opening the files: is anything wrong that tests do not catch? Look for dead or duplicated code, leftover files,
+misleading comments, a final message that is unclear, incomplete or untrue, and steps that waste time.
+
+If the results are good enough to hand over, set good to true and return no files. Otherwise make one coherent change to the harness
+that prevents the most important problems. Prefer enforcing it in a tool or check over adding instructions. Do not weaken any check.
+Return the full new content of every file you change. Correctness must stay at 100%, so keep the change small.
+
+{FORMAT}
+
+CURRENT HARNESS
+{harness}
+
+EARLIER REVIEW CHANGES
+{history or "none"}
+
+FINISHED RESULTS (several runs: final message, then files)
+{results}
+{_again(problem)}''', obj(good={"type": "boolean"}, problems={"type": "array", "items": S}, change=S, files=FILES))
+
+
 _EXAM = '''You are the examiner. You write hidden tests that decide whether a small model completed a task. The people building its
 tooling will never see your tests.
 Test format: one Python file, run with pytest on Linux, Python 3.12, standard library and pytest only, no network. The current

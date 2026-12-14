@@ -56,6 +56,9 @@ def discover(prompts: list[dict], alike: float = 0.45, least: int = 3) -> list[d
     return sorted((g for g in groups if len(g["items"]) >= least), key=lambda g: -len(g["items"]))
 
 
+ONE_FILE = re.compile(r"@\S*[\w.]|[\w-]+\.(?:md|m4a|mp3|mp4|mov|wav|jpe?g|png|pdf|docx?|csv|json|txt|html|py|js|tsx?)\b", re.I)
+
+
 def build_profile(server, say=print) -> dict:
     """The student reads each correction next to the request before it. Only verbatim evidence is kept."""
     prompts, items = load(), []
@@ -63,7 +66,7 @@ def build_profile(server, say=print) -> dict:
             if len(p["text"]) < 700 and CORRECTION.search(p["text"])]
     say(f"Reading {len(cand)} corrections out of {len(prompts)} prompts")
     schema = {"type": "object", "additionalProperties": False, "required": ["lasting", "applies_to", "preference", "quote"], "properties": {
-        "lasting": {"type": "boolean"}, "applies_to": {"type": "string", "maxLength": 60}, "preference": {"type": "string", "maxLength": 160},
+        "lasting": {"type": "boolean"}, "applies_to": {"type": "string", "maxLength": 60}, "preference": {"type": "string", "maxLength": 300},
         "quote": {"type": "string", "maxLength": 160}}}
     for before, p in cand:
         r = server.chat([{"role": "system", "content":
@@ -76,8 +79,13 @@ def build_profile(server, say=print) -> dict:
         except json.JSONDecodeError:
             continue
         q = " ".join(a["quote"].lower().split())
+        if ONE_FILE.search(a["preference"] + " " + a["quote"]):  # names this project's files, so it cannot be a general rule
+            continue
+        if a["applies_to"].strip().lower() in ("everything", "anything", "all", "all tasks", "general"):
+            # One correction is no proof for every kind of task. Tie it to the work it came from.
+            a["applies_to"] = "work like \"" + " ".join((before or p["text"]).split())[:90] + "\""
         if a["lasting"] and len(q) > 5 and q in " ".join(p["text"].lower().split()):
-            items.append({"applies_to": a["applies_to"], "preference": redact(a["preference"]), "evidence": redact(a["quote"]),
+            items.append({"applies_to": redact(a["applies_to"]), "preference": redact(a["preference"]), "evidence": redact(a["quote"]),
                           "when": time.strftime("%Y-%m-%d", time.localtime(p["time"] / 1000))})
     prof = read_json(DATA / "profile.json") or {}
     prof.update(prefs=items, built=time.strftime("%Y-%m-%d"))

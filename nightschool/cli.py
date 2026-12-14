@@ -164,6 +164,65 @@ def cmd_run(a) -> int:
     return 0
 
 
+def cmd_discover(a) -> int:
+    from . import history
+    ps = history.load()
+    gs = history.discover(ps)
+    known = {p.parent.name for p in HARNESSES.glob("*/active.json")}
+    print(f"{len(ps)} prompts read. Requests that keep coming back:\n")
+    for g in gs[:15]:
+        sessions = {p["session"] for p in g["items"]}
+        logs = [q for s in sessions for q in (Path.home() / ".claude" / "projects").glob(f"*/{s}.jsonl")]
+        out = sum(bool(capture.parse(q)["outward"]) for q in logs)
+        note = "  [most used a browser or sent something online: not replayable as they are]" if logs and out > len(logs) / 2 else ""
+        print(f"{len(g['items']):3}x in {len(sessions)} sessions{note}\n     {' '.join(g['items'][-1]['text'].split())[:150]}")
+    print(f"\nReady harnesses: {', '.join(sorted(known)) or 'none yet'}")
+    return 0
+
+
+def cmd_profile(a) -> int:
+    from . import history
+    from .server import Server
+    with Server() as srv:
+        prof = history.build_profile(srv)
+    print(f"{len(prof['prefs'])} lasting preferences, saved in {intent.PROFILE}. Delete any line you disagree with.\n" + history.prefs_text())
+    return 0
+
+
+TASK_NAME = "Nightschool"
+
+
+def cmd_install(a) -> int:
+    """Capture every project and schedule the nightly run. `--undo` removes both."""
+    import subprocess
+    p = Path.home() / ".claude" / "settings.json"
+    s = read_json(p) or {}
+    hooks = s.setdefault("hooks", {})
+    for ev in ("UserPromptSubmit", "SessionEnd"):
+        hooks[ev] = [e for e in hooks.get(ev, []) if "nightschool.capture" not in json.dumps(e)]
+        if not a.undo:
+            hooks[ev] += capture.hook_settings(sys.executable)["hooks"][ev]
+        if not hooks[ev]:
+            del hooks[ev]
+    if not hooks:
+        del s["hooks"]
+    if p.exists():
+        shutil.copy2(p, DATA / f"settings.backup-{time.strftime('%Y%m%d-%H%M%S')}.json")
+    write_json(p, s)
+    if a.undo:
+        subprocess.run(["schtasks", "/Delete", "/F", "/TN", TASK_NAME], capture_output=True)
+        print("Removed the hooks and the nightly run. Your harnesses and data are untouched.")
+        return 0
+    bat = DATA / "night.bat"
+    bat.write_text(f'@echo off\r\ncd /d "{DATA.parent}"\r\n"{sys.executable}" -m nightschool.cli night --until {a.until} >> "{DATA / "night-console.log"}" 2>&1\r\n', "utf8")
+    r = subprocess.run(["schtasks", "/Create", "/F", "/SC", "DAILY", "/ST", a.at, "/TN", TASK_NAME, "/TR", f'"{bat}"'], capture_output=True, text=True)
+    if r.returncode:
+        print(f"Hooks are on, but scheduling failed: {r.stderr.strip()}")
+        return 1
+    print(f"On. Sessions in every project are captured, and the night runs from {a.at} to {a.until} while you are logged in.\nUndo with: nightschool install --undo")
+    return 0
+
+
 def main(argv=None) -> int:
     for f in (sys.stdout, sys.stderr):
         f.reconfigure(encoding="utf8", errors="replace")
@@ -177,6 +236,10 @@ def main(argv=None) -> int:
     p = sub.add_parser("report", help="what the nights achieved"); p.add_argument("task", nargs="?"); p.set_defaults(f=cmd_report)
     p = sub.add_parser("run", help="do a task locally with a learned harness")
     p.add_argument("prompt"); p.add_argument("--folder", default="."); p.add_argument("--task"); p.set_defaults(f=cmd_run)
+    p = sub.add_parser("discover", help="find tasks you keep asking for"); p.set_defaults(f=cmd_discover)
+    p = sub.add_parser("profile", help="learn your lasting preferences from past corrections, locally"); p.set_defaults(f=cmd_profile)
+    p = sub.add_parser("install", help="capture every project and run every night")
+    p.add_argument("--at", default="01:00"); p.add_argument("--until", default="07:00"); p.add_argument("--undo", action="store_true"); p.set_defaults(f=cmd_install)
     a = ap.parse_args(argv)
     return a.f(a)
 

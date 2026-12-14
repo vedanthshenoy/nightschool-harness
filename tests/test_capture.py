@@ -16,7 +16,7 @@ def test_redact():
 
 
 def test_outward_is_flagged():
-    ev = [{"kind": "tool", "name": "Bash", "input": {"command": c}} for c in ("ls", "git push origin x", "curl -s http://a/b")]
+    ev = [{"kind": "tool", "name": "Bash", "input": {"command": c}} for c in ("ls", "git push origin x", "curl -s http://a/b", "curl -fL -o x http://a/b")]
     ev.append({"kind": "tool", "name": "mcp__claude-in-chrome__navigate", "input": {}})
     assert capture.outward(ev) == ["git push origin x", "mcp__claude-in-chrome__navigate"]
 

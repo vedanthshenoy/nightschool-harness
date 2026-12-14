@@ -130,7 +130,7 @@ class Teacher:
 
     # ------------------------------------------------------------ roles
 
-    def elephant(self, transcript: str, files_before: str) -> dict:
+    def elephant(self, transcript: str, files_before: str, prefs: str = "") -> dict:
         return self.call("elephant", f'''You are the elephant: you hold the full memory of a finished Claude Code session and must write it down
 for a goldfish, a small model that will redo this kind of task with no memory of the session.
 
@@ -143,6 +143,9 @@ Write:
 - slots: 3-7 details that requests of this kind often leave out. `default` is what Claude chose or the user accepted. Leave
   default empty only if no sensible default exists. risk is high only if a wrong guess would destroy something or give a
   substantially different result.
+
+WHAT THIS USER USUALLY WANTS (from earlier corrections; use only what fits this kind of task, as slot defaults)
+{prefs or "nothing recorded yet"}
 
 FILES BEFORE THE SESSION
 {files_before}

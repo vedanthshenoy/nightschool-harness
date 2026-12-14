@@ -23,7 +23,7 @@ class FakeTeacher:
             raise TeacherOff("x")
         self.calls += 1
 
-    def elephant(self, *a): self._c(); return {"task": "Upper Case", "card": "Uppercase in.txt to out.txt", "slots": []}
+    def elephant(self, *a, **k): self._c(); return {"task": "Upper Case", "card": "Uppercase in.txt to out.txt", "slots": []}
     def revise_card(self, card, *a): self._c(); return {"changes": "none", "card": card, "slots": []}
     def tests_for_original(self, *a): self._c(); return {"test": TEST}
 

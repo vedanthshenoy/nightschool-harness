@@ -23,3 +23,12 @@ def test_overnight_never_waits():
     r = intent.answer(intent.resolve(SLOTS, {}, "x", ""), {})
     assert r["currency"]["source"] == "guess" and not intent.questions(r)
     assert "currency" in intent.assumptions(r)
+
+
+def test_discover_groups_repeats():
+    from nightschool.history import discover
+    reel = "use the @{0}.md and create a flat motion graphics explainer with kinetic typography, use @{0}.m4a as voiceover"
+    ps = [{"text": reel.format(i), "session": i} for i in range(5)] + [{"text": t, "session": 9} for t in
+          ("fix the login page redirect bug please", "what is the best laptop cooling pad", "apply for jobs in berlin today")]
+    g = discover(ps)
+    assert len(g) == 1 and len(g[0]["items"]) == 5

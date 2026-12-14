@@ -10,6 +10,7 @@ from pathlib import Path
 from . import capture, gate, intent
 from .gate import Card, Score
 from .harness import Harness, HarnessError, write_bare
+from .history import prefs_text
 from .paths import DATA, HARNESSES, read_json, write_json, write_tree
 from .sandbox import SandboxError
 from .student import Student, clip, peek
@@ -102,7 +103,7 @@ class Night:
         text = capture.render(tr)
         self.st = (read_json(self.dir / "state.json") if self.task else None) or {}
         if not self.st.get("card"):
-            e = self.t.elephant(text, show_files(self.session / "before"))
+            e = self.t.elephant(text, show_files(self.session / "before"), prefs_text())
             self.task = slug(self.task or e["task"])
             self.meta["task"] = self.task
             write_json(self.session / "session.json", self.meta)

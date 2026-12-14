@@ -27,9 +27,9 @@ _SECRETS = [
     re.compile(r"(?i)\b(bearer\s+)[\w\-.=]{16,}"),
     re.compile(r"(?i)\b((?:api[_-]?key|secret|token|passw(?:or)?d)[\"']?\s*[:=]\s*[\"']?)[^\s\"',;]{6,}"),
 ]
-OUTWARD_TOOL = re.compile(r"^(mcp__|WebFetch$|SendMessage|RemoteTrigger|Cron)")
+OUTWARD_TOOL = re.compile(r"^(mcp__|SendMessage|RemoteTrigger|Cron)")
 OUTWARD_CMD = re.compile(r"\bgit\s+push\b|\bgh\s+(pr|issue|release|api)\b|\b(vercel|netlify|firebase|heroku|gcloud|aws|kubectl|npm publish|twine)\b"
-                         r"|\bcurl\b[^\n|]*(-X\s*(POST|PUT|DELETE|PATCH)|--data|-d\s|-F\s)|\bssh\b|\bscp\b", re.I)
+                         r"|\bcurl\b[^\n|]*(-X\s*(POST|PUT|DELETE|PATCH)|--data|-d\s|-F\s)|\bssh\b|\bscp\b")
 
 
 def redact(s: str) -> str:

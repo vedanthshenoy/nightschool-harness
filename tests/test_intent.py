@@ -7,7 +7,7 @@ SLOTS = {"output_file": {"question": "Where should the result go?", "default": "
 
 def test_quote_must_be_real():
     filled = {"output_file": {"source": "prompt", "quote": "call it out.json", "value": "out.json"}}
-    assert intent.resolve(SLOTS, filled, "please call it  OUT.json", "")["output_file"]["value"] == "out.json"
+    assert intent.resolve(SLOTS, filled, "please call it  OUT.json", "")["output_file"]["value"].startswith("out.json (stated in the request")
     r = intent.resolve(SLOTS, filled, "make a summary", "")["output_file"]
     assert r == {"value": "summary.json", "source": "default"}
 
@@ -32,3 +32,11 @@ def test_discover_groups_repeats():
           ("fix the login page redirect bug please", "what is the best laptop cooling pad", "apply for jobs in berlin today")]
     g = discover(ps)
     assert len(g) == 1 and len(g[0]["items"]) == 5
+
+
+def test_vague_words_do_not_replace_a_default():
+    slots = {"bad_rows": {"question": "?", "default": "skip and report"}, "name": {"question": "?", "default": "summary.json"}}
+    p = "some rows are bad so handle it, save it as json"
+    f = {"bad_rows": {"source": "prompt", "quote": "some rows are bad so handle it", "value": "skip"},
+         "name": {"source": "prompt", "quote": "save it as json", "value": "summary.json"}}
+    assert {v["source"] for v in intent.resolve(slots, f, p, "").values()} == {"default"}

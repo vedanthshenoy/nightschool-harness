@@ -17,20 +17,35 @@ def _norm(s) -> str:
     return re.sub(r"\s+", " ", str(s)).strip().lower()
 
 
-def brief_schema(slots: dict) -> dict:
-    one = {"type": "object", "additionalProperties": False, "required": ["source", "quote", "value"],
-           "properties": {"source": {"enum": ["prompt", "files", "unknown"]},
-                          "quote": {"type": "string", "maxLength": 160}, "value": {"type": "string", "maxLength": 200}}}
-    return {"type": "object", "properties": {k: one for k in slots}, "required": list(slots), "additionalProperties": False}
+SLOT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["words", "answered", "value"], "properties": {
+    "words": {"type": "string", "maxLength": 160}, "answered": {"type": "boolean"}, "value": {"type": "string", "maxLength": 200}}}
 
 
-def brief_messages(slots: dict, prompt: str, files: str) -> list[dict]:
-    qs = "\n".join(f"- {k}: {v['question']}" for k, v in slots.items())
+def slot_messages(slot: dict, prompt: str, files: str) -> list[dict]:
+    """One question at a time: asked about many details at once, a small model drifts into "unknown" for all of them.
+    The question comes last, so everything before it is cached between slots."""
     return [{"role": "system", "content":
-             "You read a short, informal request and fill in what it says. For each item: if the request answers it, "
-             'source is "prompt" and quote copies the exact words. If the folder listing answers it, source is "files" '
-             'and quote copies the exact text. Otherwise source is "unknown" with empty quote and value. Do not guess.'},
-            {"role": "user", "content": f"REQUEST\n{prompt}\n\nFOLDER\n{files}\n\nITEMS\n{qs}"}]
+             "You read a short, informal request and answer ONE question about what the user explicitly asked for.\n"
+             "- words: copy the exact words of the request that bear on the question, or \"\" if there are none.\n"
+             "- answered: true only if those words settle the question with something specific. Naming a file to create settles its name. "
+             "A vague wish such as \"handle it\" or \"save it\" settles nothing.\n"
+             "- value: the specific answer if answered, otherwise \"\"."},
+            {"role": "user", "content": f"REQUEST\n{prompt}\n\nFOLDER (for context)\n{files}\n\nQUESTION\n{slot['question']}\n"
+                                        f"The usual answer is: {slot.get('default') or 'none'}\nDoes the request say something specific about this?"}]
+
+
+def slot_answer(a: dict) -> dict:
+    return {"source": "prompt" if a.get("answered") else "unknown", "quote": a.get("words", ""), "value": a.get("value", "")}
+
+
+_VAGUE = set("the and that with this from for into them some are but handle it save make give file files row rows line lines script".split())
+
+
+def _specific(value: str, quote: str) -> bool:
+    """The answer must be built from the user's own words, not from the usual answer or the model's imagination."""
+    v = {w.strip(".") for w in re.findall(r"[\w.\-]{2,}", _norm(value))} - _VAGUE
+    q = {w.strip(".") for w in re.findall(r"[\w.\-]{2,}", _norm(quote))}
+    return bool(v) and len(v & q) >= max(1, len(v) / 2)
 
 
 def profile_defaults(slots: dict, task: str, profile: dict | None = None) -> dict:
@@ -51,8 +66,10 @@ def resolve(slots: dict, filled: dict, prompt: str, files: str, prof: dict | Non
     for k, s in slots.items():
         a = filled.get(k) or {}
         src, quote, val = a.get("source"), _norm(a.get("quote", "")), str(a.get("value", "")).strip()
-        if src in texts and val and len(quote) >= 2 and quote in texts[src]:
-            out[k] = {"value": val, "source": src, "quote": a["quote"]}
+        if src in texts and val and len(quote) >= 2 and quote in texts[src] and _specific(val, quote):
+            rest = prof[k]["value"] if k in prof else s.get("default")
+            out[k] = {"value": f"{val} (stated in the request, so it wins; for everything else here: {rest})" if rest else val,
+                      "source": src, "quote": a["quote"]}
         elif k in prof:
             out[k] = {"value": prof[k]["value"], "source": "profile", "quote": prof[k].get("evidence", "")}
         elif s.get("default") not in (None, ""):

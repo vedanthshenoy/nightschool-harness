@@ -1,6 +1,7 @@
 """The goldfish: runs a harness step by step, starting from a fresh context at every step."""
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import time
@@ -34,13 +35,23 @@ def peek(ws: Path) -> str:
     return clip("\n".join(out), 3000)
 
 
+def _closest(text: str, old: str) -> str:
+    """Show the real lines nearest to what the student tried to replace."""
+    lines, want = text.splitlines(), old.strip().splitlines()
+    if not want or not lines:
+        return ""
+    n = min(len(want), 12)
+    best = max(range(len(lines)), key=lambda i: difflib.SequenceMatcher(None, "\n".join(lines[i:i + n]), "\n".join(want[:n])).quick_ratio())
+    return f" The closest text, from line {best + 1}, is:\n" + "\n".join(lines[best:best + n])
+
+
 class Student:
     def __init__(self, server, harness: Harness, ws: Path, trace: Path, *, seed: int = 0, deadline: float | None = None):
         self.s, self.h, self.ws, self.seed, self.deadline = server, harness, Path(ws), seed, deadline
         self.trace = Path(trace)
         self.trace.parent.mkdir(parents=True, exist_ok=True)
         self.trace.write_text("", "utf8")
-        self.calls = 0
+        self.calls, self.hot = 0, False
         self.stats = {"calls": 0, "prompt_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "seconds": 0.0}
 
     def log(self, kind: str, **kw) -> None:
@@ -48,7 +59,9 @@ class Student:
             f.write(json.dumps({"t": round(time.time(), 2), "kind": kind, **kw}, ensure_ascii=False) + "\n")
 
     def ask(self, messages, schema, max_tokens) -> dict:
-        r = self.s.chat(messages, schema, seed=self.seed * 1000 + self.calls, max_tokens=max_tokens)
+        r = self.s.chat(messages, schema, seed=self.seed * 1000 + self.calls, max_tokens=max_tokens,
+                        temperature=0.8 if self.hot else None)  # shake it out of repeating itself
+        self.hot = False
         self.calls += 1
         t = r["timings"]
         self.stats["calls"] += 1
@@ -64,11 +77,13 @@ class Student:
         if not self.h.slots:
             return {}
         files = peek(self.ws)
-        r = self.ask(intent.brief_messages(self.h.slots, prompt, files), intent.brief_schema(self.h.slots), 900)
-        try:
-            filled = json.loads(r["text"])
-        except json.JSONDecodeError:
-            filled = {}
+        filled = {}
+        for k, slot in self.h.slots.items():
+            r = self.ask(intent.slot_messages(slot, prompt, files), intent.SLOT_SCHEMA, 300)
+            try:
+                filled[k] = intent.slot_answer(json.loads(r["text"]))
+            except json.JSONDecodeError:
+                pass
         brief = intent.resolve(self.h.slots, filled, prompt, files, intent.profile_defaults(self.h.slots, task))
         self.log("brief", filled=filled, brief=brief)
         return brief
@@ -76,6 +91,7 @@ class Student:
     def run(self, prompt: str, brief: dict) -> dict:
         self.log("start", prompt=prompt, assumptions=intent.assumptions(brief))
         notes: list[str] = []
+        summary = ""
         for step in self.h.steps:
             if step.get("auto"):
                 r = self._call(step["auto"], {})
@@ -87,7 +103,7 @@ class Student:
             if not ok:
                 return {"completed": False, "failed_step": step["id"], "reason": summary, **self.stats}
             notes.append(f"[{step['id']}] {summary[:NOTE_CHARS]}")
-        return {"completed": True, **self.stats}
+        return {"completed": True, "message": summary, **self.stats}
 
     def _step(self, step: dict, prompt: str, brief: dict, notes: list[str]) -> tuple[bool, str]:
         tools = ", ".join(self.h.step_tools(step))
@@ -163,13 +179,22 @@ class Student:
             if name == "write_file":
                 p = sandbox.safe_path(self.ws, args["path"])
                 p.parent.mkdir(parents=True, exist_ok=True)
+                if p.exists() and p.read_text("utf8", "replace") == args["content"]:
+                    self.hot = True
+                    return ("NOTHING CHANGED: the file already had exactly this content, so any problem is still there. Find the lines that "
+                            "cause it and change those with replace_text.")
                 p.write_text(args["content"], "utf8", newline="\n")
                 return f"Wrote {args['path']} ({len(args['content'])} characters)."
             if name == "replace_text":
                 p = sandbox.safe_path(self.ws, args["path"])
                 t = p.read_text("utf8")
-                if not args["old"] or t.count(args["old"]) != 1:
-                    return f"Not changed: the old text occurs {t.count(args['old']) if args['old'] else 0} times, it must occur exactly once."
+                n = t.count(args["old"]) if args["old"] else 0
+                if args["old"] == args["new"]:
+                    self.hot = True
+                    return "NOTHING CHANGED: old and new are the same text."
+                if n != 1:
+                    return f"Not changed: the old text occurs {n} times, it must occur exactly once." + (_closest(t, args["old"]) if n == 0 else
+                                                                                                         " Include a neighbouring line.")
                 p.write_text(t.replace(args["old"], args["new"]), "utf8", newline="\n")
                 return "Replaced."
             cmd = args["cmd"] if name == "run" else call_cmd("tools", name, args)

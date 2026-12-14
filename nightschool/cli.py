@@ -158,6 +158,7 @@ def cmd_run(a) -> int:
             shutil.copy2(dest, d / "backup" / rel)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(p, dest)
+    print(r["message"] + "\n")
     print(f"Done locally in {time.time() - t:.0f} s: " + (", ".join(p.relative_to(d / 'ws').as_posix() for p in changed) or "no files changed"))
     if (d / "backup").exists():
         print(f"Previous versions of edited files: {d / 'backup'}")

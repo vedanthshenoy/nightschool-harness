@@ -72,7 +72,8 @@ steps.yaml
 Built-in tools: list_files(), read_file(path,start), write_file(path,content), replace_text(path,old,new), run(cmd), finish(summary)
 
 tools.py    plain functions named like the tool; return a short string. cwd is the task folder.
-checks.py   def check_fn(brief) -> list[str]. brief maps detail name -> value. Return [] if fine, otherwise specific,
+checks.py   def check_fn(brief) -> list[str]. brief maps detail name -> text: the default, or
+            "X (stated in the request, so it wins; for everything else here: <default>)", so the first match in it is the valid one. Return [] if fine, otherwise specific,
             actionable problems the student can fix. Checks may run the student's script on small inputs they create in a
             temp directory, which is the best way to catch logic errors.
 Both run on Linux, Python 3.12, standard library only, no network.

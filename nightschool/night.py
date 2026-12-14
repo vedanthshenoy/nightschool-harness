@@ -49,6 +49,7 @@ class Night:
     # ---- bookkeeping
 
     def say(self, msg: str) -> None:
+        msg = " ".join(msg.split()) if "\n" in msg else msg
         self._say(f"[{time.strftime('%H:%M:%S')}] {msg}")
         if self.task:
             self.dir.mkdir(parents=True, exist_ok=True)

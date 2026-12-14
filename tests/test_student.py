@@ -1,0 +1,27 @@
+import json
+
+from nightschool.harness import Harness, write_bare
+from nightschool.student import Student
+
+
+class Server:
+    ctx = 12288
+
+    def __init__(self, *acts): self.acts, self.temps = list(acts), []
+
+    def chat(self, messages, schema=None, *, temperature=None, **k):
+        self.temps.append(temperature)
+        tool, args = self.acts.pop(0)
+        return {"text": json.dumps({"thought": "", "tool": tool, "args": args}), "finish": "stop", "usage": {}, "timings": {}, "seconds": 0}
+
+
+def test_unchanged_rewrite_is_called_out_and_shaken_up(tmp_path):
+    w = ("write_file", {"path": "a.py", "content": "x = 1\n"})
+    s = Server(w, w, ("replace_text", {"path": "a.py", "old": "x = 2", "new": "x = 3"}), ("write_file", {"path": "../evil", "content": ""}),
+               ("finish", {"summary": "ok"}))
+    ws = tmp_path / "ws"; ws.mkdir()
+    r = Student(s, Harness(write_bare(tmp_path / "h")), ws, tmp_path / "t.jsonl").run("go", {})
+    obs = [o["result"] for o in map(json.loads, open(tmp_path / "t.jsonl", encoding="utf8")) if o["kind"] == "action"]
+    assert "NOTHING CHANGED" in obs[1] and s.temps == [None, None, 0.8, None, None]
+    assert "x = 1" in obs[2] and "not allowed" in obs[3] and not (tmp_path / "evil").exists()
+    assert r["completed"] and r["message"] == "ok"

@@ -1,0 +1,68 @@
+date,category,description,amount
+2026-10-05,Software,item 1,2747.89
+2026-09-17,Travel,item 2,195.98
+2026-10-02,Health,item 3,"555.02"
+2026-11-19,Software,item 4,246.29
+2026-10-05,health,item 5,530.02
+2026-11-21,Travel,item 6,1589.17
+2026-09-16,Health,item 7,1818.78
+2026-10-08,Travel,item 8,2947.82
+24/10/2026,Software,item 9,1237.82
+05/10/2026,Software,item 10,1794.27
+2026-10-11,Rent,item 11,"2,512.58"
+2026-10-16,Food,item 12,"292.38"
+2026-10-10,SOFTWARE,item 13,3730.09
+2026-09-16,Food,item 14,947.74
+2026-10-03,TRAVEL,item 15,"1,908.62"
+2026-11-05,Food
+2026-10-23,Software,item 16,4143.70
+2026-09-06,Travel,item 17,1004.94
+2026-10-14,Food,team lunch,
+2026-10-10,Food,item 18,646.01
+2026-09-23,Health,item 19,3992.93
+
+2026-11-26,Health,item 20,1672.30
+2026-09-07,Food,item 21,4136.22
+not a date,Travel,cab,350.00
+2026-09-01,Health,item 22,669.26
+2026-09-20,Software,item 23,657.97
+2026-09-04,Software,item 24,4171.31
+2026-09-24,Rent,item 25,3119.86
+2026-09-17,Rent,item 26,649.87
+2026-11-28,Food,item 27,2936.18
+2026-09-18,Health,item 28,"3,280.87"
+2026-09-26,Travel,item 29,3444.27
+2026-10-24,Food,item 30,4156.75
+2026-11-31,Rent,deposit,900.00
+2026-11-12,Software,item 31,"3,403.63"
+2026-09-08,Food,item 32,983.68
+2026-11-27,Food,item 33,2034.61
+2026-09-09,Software,license,abc
+2026-11-04,Software,item 34,3294.38
+11/11/2026,Food,item 35,3371.43
+2026-09-24,Travel,item 36,"747.22"
+05/11/2026,Health,item 37,3478.28
+2026-11-18,Travel,item 38,129.01
+2026-11-05,software,item 39,4144.05
+2026-10-17,Travel,item 40,"3,216.91"
+2026-09-24, Rent ,item 41,3774.45
+2026-11-05,health,item 42,671.64
+2026-09-06,Travel,item 43,2009.73
+2026-10-02,,unknown,120.00
+2026-11-17,health,item 44,2047.15
+2026-10-02,Food,item 45,"2,152.09"
+2026-10-11,Health,item 46,4089.18
+2026-11-18,Software,item 47,"2,152.25"
+2026-10-18,Travel,item 48,3534.40
+2026-09-22,Travel,item 49,1821.89
+23/09/2026,rent,item 50,634.79
+2026-09-13,Software,item 51,717.23
+2026-11-13,Rent,item 52,1792.51
+2026-10-18,Software,item 53,1872.31
+2026-11-03,food,item 54,4137.95
+2026-10-02,Travel,item 55,"1,165.06"
+2026-10-13,Travel,item 56,2272.25
+2026-10-02, Travel ,item 57,1809.32
+2026-10-03,HEALTH,item 58,3601.91
+2026-11-14,Rent,item 59,"2,626.29"
+09/09/2026,Food,item 60,793.57

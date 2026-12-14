@@ -1,0 +1,1 @@
+read the expenses csv and make a script which gives summary per month and category, save it as json, some rows are bad so handle it

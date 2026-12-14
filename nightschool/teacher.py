@@ -69,6 +69,7 @@ steps.yaml
       max_turns: 10           # actions allowed
       check: check_fn         # optional function in checks.py, run when the student calls finish
       retries: 3              # failed checks tolerated
+      tries: 2                # if the step still fails: clean files, empty conversation, new random seed, start the step again
 Built-in tools: list_files(), read_file(path,start), write_file(path,content), replace_text(path,old,new), run(cmd), finish(summary)
 
 tools.py    plain functions named like the tool; return a short string. cwd is the task folder.
@@ -77,6 +78,17 @@ checks.py   def check_fn(brief) -> list[str]. brief maps detail name -> text: th
             actionable problems the student can fix. Checks may run the student's script on small inputs they create in a
             temp directory, which is the best way to catch logic errors.
 Both run on Linux, Python 3.12, standard library only, no network.
+
+WHAT THIS STUDENT IS LIKE (measured)
+- It writes a function of up to ~25 lines correctly most of the time. In a 100-line script it nearly always leaves 1-3 bugs.
+- It fixes a bug only if the message names the exact line and the exact change. It cannot trace values: shown a KeyError or a
+  "keys must be str" caused by a wrongly named loop variable, it re-submits the same code. Longer reasoning does not help, and
+  neither does a fresh look at the same code (2 of 16 fixed).
+- Starting over from clean files is cheap (about a minute) and often better than debugging.
+- It copies a described data shape or signature faithfully, and follows short numbered instructions well.
+So design steps that prevent bugs: one small function per step, with its exact signature, the exact shape of what it returns and one
+tiny input -> output example, and a check that calls that function alone on small inputs and reports "called f(x): got A, expected B".
+Prefer max_turns 5-8 with tries 3 over one long step. Assemble the pieces at the end, also with a check.
 
 RULES
 - It must work for every task of this kind: other domains, file names, column names and bad-data patterns. Never hardcode

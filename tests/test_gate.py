@@ -27,3 +27,10 @@ def test_ready_bar():
 def test_leak_detection():
     sol = "\n".join(f"value_{i} = compute_something({i})" for i in range(12))
     assert leaked("header\n" + sol.replace("    ", ""), sol) and not leaked("value_1 = compute_something(1)\nother thing here", sol)
+
+
+def test_no_gain_on_hardest_runs_stops():
+    from nightschool.gate import no_gain
+    old = card(a_1=(0, 4), b_1=(1, 4), c_1=(2, 4), d_1=(3, 4))
+    assert no_gain(card(a_1=(0, 4), b_1=(1, 4), c_1=(2, 4)), old) and not no_gain(card(a_1=(1, 4), b_1=(1, 4), c_1=(2, 4)), old)
+    assert not no_gain(card(a_1=(0, 4), b_1=(0, 4)), old)

@@ -240,8 +240,8 @@ class Night:
         card = Card()
         for c, s in keys:
             card.runs[f"{c}#{s}"] = self.attempt(harness, label, c, s)
-            if beat and len(card.runs) < len(keys) and gate.hopeless(card, beat, len(keys)):
-                self.say(f"  {label} can no longer beat the current harness, stopping early")
+            if beat and len(card.runs) < len(keys) and (gate.hopeless(card, beat, len(keys)) or gate.no_gain(card, beat)):
+                self.say(f"  {label} is not better than the current harness, stopping early")
                 break
         return card
 
@@ -410,6 +410,8 @@ def trace_text(p: Path, limit: int = 26000) -> str:
         elif k == "action":
             args = "\n".join(f"{a}: {clip(str(v), 5000)}" for a, v in o["args"].items())
             out.append(f"[{o['step']}] THOUGHT {o['thought']}\nACTION {o['tool']}\n{args}\nRESULT\n{clip(o['result'], 1800)}")
+        elif k == "restart":
+            out.append(f"[{o['step']}] ===== STEP RESTARTED from clean files, try {o['attempt']} =====")
         elif k == "step_end":
             out.append(f"[{o['step']}] {'done' if o['ok'] else 'FAILED'}: {o['summary']}")
         elif k == "model" and o["finish"] == "length":

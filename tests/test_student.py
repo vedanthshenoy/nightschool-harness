@@ -25,3 +25,13 @@ def test_unchanged_rewrite_is_called_out_and_shaken_up(tmp_path):
     assert "NOTHING CHANGED" in obs[1] and s.temps == [None, None, 0.8, None, None]
     assert "x = 1" in obs[2] and "not allowed" in obs[3] and not (tmp_path / "evil").exists()
     assert r["completed"] and r["message"] == "ok"
+
+
+def test_failed_step_restarts_from_clean_files(tmp_path):
+    h = tmp_path / "h"; h.mkdir()
+    (h / "steps.yaml").write_text("steps:\n  - {id: a, goal: g, max_turns: 2, tries: 2}\n")
+    s = Server(("write_file", {"path": "bad.py", "content": "1"}), ("write_file", {"path": "in.txt", "content": "ruined"}), ("finish", {"summary": "ok"}))
+    ws = tmp_path / "ws"; ws.mkdir(); (ws / "in.txt").write_text("input")
+    r = Student(s, Harness(h), ws, tmp_path / "t.jsonl").run("go", {})
+    assert r["completed"] and s.temps == [None, None, 0.7]
+    assert [p.name for p in ws.iterdir()] == ["in.txt"] and (ws / "in.txt").read_text() == "input"

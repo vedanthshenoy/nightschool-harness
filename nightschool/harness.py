@@ -135,6 +135,7 @@ BARE_STEPS = """steps:
   - id: do
     goal: Complete the user's request in this folder. Check your result before you finish.
     max_turns: 24
+    tries: 1
 """
 
 

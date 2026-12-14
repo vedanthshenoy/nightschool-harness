@@ -81,6 +81,11 @@ def hopeless(new: Card, old: Card, total: int) -> bool:
     return (full + left, round(share + left, 3)) <= old.key()
 
 
+def no_gain(new: Card, old: Card, after: int = 3) -> bool:
+    """The hardest attempts run first. No gain on the first few of them means the change did not address the problem."""
+    return len(new.runs) >= after and new.key() <= old.key(new.runs)
+
+
 def ready(original: list[Score], unseen: list[Score]) -> bool:
     return (len(original) >= PROMOTE_ORIGINAL and all(s.full for s in original) and bool(unseen)
             and sum(s.full for s in unseen) >= PROMOTE_UNSEEN * len(unseen) - 1e-9)

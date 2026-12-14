@@ -51,7 +51,7 @@ class Student:
         self.trace = Path(trace)
         self.trace.parent.mkdir(parents=True, exist_ok=True)
         self.trace.write_text("", "utf8")
-        self.calls, self.hot = 0, False
+        self.calls, self.hot, self.temp = 0, False, None
         self.stats = {"calls": 0, "prompt_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "seconds": 0.0}
 
     def log(self, kind: str, **kw) -> None:
@@ -60,7 +60,7 @@ class Student:
 
     def ask(self, messages, schema, max_tokens) -> dict:
         r = self.s.chat(messages, schema, seed=self.seed * 1000 + self.calls, max_tokens=max_tokens,
-                        temperature=0.8 if self.hot else None)  # shake it out of repeating itself
+                        temperature=0.8 if self.hot else self.temp)  # shake it out of repeating itself
         self.hot = False
         self.calls += 1
         t = r["timings"]
@@ -98,12 +98,31 @@ class Student:
                 notes.append(f"[{step['id']}] {clip(r, 2500)}")
                 self.log("auto", step=step["id"], result=r)
                 continue
-            ok, summary = self._step(step, prompt, brief, notes)
-            self.log("step_end", step=step["id"], ok=ok, summary=summary)
+            start = self._files()
+            for go in range(max(1, int(step.get("tries", 2)))):
+                if go:  # forget the failed attempt completely: clean files, empty conversation, more variety
+                    self._restore(start)
+                    self.temp = 0.7
+                    self.log("restart", step=step["id"], attempt=go + 1)
+                ok, summary = self._step(step, prompt, brief, notes)
+                self.log("step_end", step=step["id"], ok=ok, summary=summary)
+                if ok or summary == "deadline reached":
+                    break
+            self.temp = None
             if not ok:
                 return {"completed": False, "failed_step": step["id"], "reason": summary, **self.stats}
             notes.append(f"[{step['id']}] {summary[:NOTE_CHARS]}")
         return {"completed": True, "message": summary, **self.stats}
+
+    def _files(self) -> dict:
+        return {p: p.read_bytes() for p in self.ws.rglob("*") if p.is_file() and not SKIP & set(p.relative_to(self.ws).parts)}
+
+    def _restore(self, files: dict) -> None:
+        for p in self._files().keys() - files.keys():
+            p.unlink()
+        for p, data in files.items():
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
 
     def _step(self, step: dict, prompt: str, brief: dict, notes: list[str]) -> tuple[bool, str]:
         tools = ", ".join(self.h.step_tools(step))

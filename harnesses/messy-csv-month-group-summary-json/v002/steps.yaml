@@ -1,0 +1,79 @@
+tools:
+  csv_profile:
+    desc: "Read the whole CSV and describe columns, date formats, variants and bad lines"
+    args: {}
+  report_facts:
+    desc: "Recount the CSV independently, compare with summary.json, list facts for the report"
+    args: {}
+
+steps:
+  - id: profile
+    auto: csv_profile
+
+  - id: write
+    goal: |
+      Write summarize.py in the task folder, run it, and look at summary.json.
+      The profile note already covers the whole CSV, so do not print the CSV.
+
+      Begin the script (after the imports) with these six constants, as plain literals.
+      Choose the values from the profile note, the user's request and the decided details:
+        DEFAULT_INPUT  the CSV file name
+        DATE_COL, GROUP_COL, VALUE_COL  exact header names
+        GROUP_KEY      lowercase plural of the grouping column (region -> regions)
+        DATE_FORMATS   ['%Y-%m-%d', '%d/%m/%Y'], or '%m/%d/%Y' second if the profile proves month-first
+
+      After the constants, define this helper exactly so. The try must be INSIDE the loop, so that
+      a date failing the first format still gets the next one:
+        def month_of(text):
+            for fmt in DATE_FORMATS:
+                try:
+                    return datetime.strptime(text, fmt).strftime('%Y-%m')
+                except ValueError:
+                    pass
+            return None
+
+      Then the logic, in this order:
+      1. Input path = first argument or DEFAULT_INPUT. Output path = second argument or 'summary.json'.
+      2. Open the input with encoding='utf-8-sig', newline='' and use csv.DictReader
+         (pass delimiter= if the profile shows one other than a comma). reader.line_num is the line number.
+      3. Skip a blank row silently: not any(str(v or '').strip() for v in row.values())
+      4. Read each needed cell as (row.get(COL) or '').strip(), because truncated rows contain None.
+         Then month = month_of(date text).
+      5. Find the first problem, in this order, and store (line number, reason), then continue:
+         value empty -> missing VALUE_COL; value not a finite Decimal after removing commas -> invalid VALUE_COL 'text';
+         month is None -> invalid DATE_COL 'text'; group empty -> missing GROUP_COL.
+         Print the real column names, and repr(text) for the bad text.
+      6. Group name = text.strip().title(). Keep duplicates. For each good row use key = (month, group name):
+         add the Decimal amount to totals[key], add 1 to counts[key], and add 1 to used (the number of rows used).
+         Never group by the raw date text or a slice of it; only month_of gives the month.
+      7. Build the JSON shape from the card with sorted months and sorted groups. A month's total is the sum of
+         totals[key] over the keys of that month. Use float(total) only here, no round().
+      8. Save with encoding='utf-8': print(json.dumps(result, indent=2, ensure_ascii=False), file=f)
+      9. Print the 'Wrote ...' line, then one '  line L: reason' line per skipped row. Print nothing else.
+
+      Use single quotes in the Python code and avoid backslashes; both are easy to break inside a JSON action.
+      Run: python summarize.py   Then read summary.json, then finish.
+      If the check reports problems, fix just those parts with replace_text, run the script again, and finish again.
+    tools: [read_file, write_file, replace_text, run]
+    max_turns: 18
+    check: check_script
+    retries: 6
+
+  - id: facts
+    auto: report_facts
+
+  - id: report
+    goal: |
+      Write the final message to the user. Call finish; its summary IS the whole message the user reads,
+      so put everything in it, not just 'done'. Copy numbers exactly from the report_facts note.
+      Include, in this order:
+      1. One sentence: summarize.py was written and created summary.json, with rows used and rows skipped.
+      2. A table: month | total | rows.
+      3. What was normalized automatically (dates, thousands commas, merged name variants, blank lines).
+      4. Every skipped row with its line number and reason.
+      5. The sum of valid amounts left out because of a bad date or group, so the user can fix those rows.
+      6. Any WARNING or MISMATCH in the note, stated plainly.
+      7. The cross-check result, and how to rerun.
+      Claim only checks that the note says were done. Do not change any file.
+    tools: [read_file]
+    max_turns: 4

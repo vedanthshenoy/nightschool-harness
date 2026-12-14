@@ -166,7 +166,18 @@ class Student:
             obs = clip(obs) + (f"\n({left} actions left in this step)" if left <= 3 else "")
             self.log("action", step=step["id"], tool=name, args=args, thought=act.get("thought"), result=obs)
             turns += [{"role": "assistant", "content": r["text"]}, {"role": "user", "content": obs}]
+        if step.get("check") and not self._check(step, brief):  # the work is right, only the word "finish" is missing
+            self.log("late_finish", step=step["id"])
+            return True, self._summary(base + turns)
         return False, f"used all {max_turns} actions without finishing"
+
+    def _summary(self, messages: list[dict]) -> str:
+        r = self.ask(messages + [{"role": "user", "content": "The step is done and its check passes. Summarise it in 1-3 sentences, true facts only."}],
+                     {"type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"]}, 400)
+        try:
+            return json.loads(r["text"])["summary"]
+        except (json.JSONDecodeError, KeyError, TypeError):
+            return "Done."
 
     def _fit(self, base: list[dict], turns: list[dict]) -> None:
         """Keep room for the reply. ~3 characters per token is pessimistic for code and English."""

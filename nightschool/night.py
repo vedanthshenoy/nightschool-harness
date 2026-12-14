@@ -87,7 +87,10 @@ class Night:
             self.finish("usage limit", f"Claude's usage limit was reached: {e}")
             self.local_work()
         except Deadline as e:
-            self.finish("deadline", str(e))
+            if (a := read_json(self.out / "active.json") if self.task else None):  # only the polishing was cut short
+                self.finish("promoted", f"{a['version']} is ready: original {a['original']}, unseen {a['unseen']}. Review cut short by the deadline")
+            else:
+                self.finish("deadline", str(e))
         except (TeacherError, SandboxError, ServerDown, OSError) as e:
             self.finish("error", f"{type(e).__name__}: {e}")
         return self.st
@@ -213,7 +216,7 @@ class Night:
         c, d = self.case(cid), self.dir / "runs" / label / f"{cid}-s{seed}"
         old = read_json(d / "score.json")
         if old:
-            return Score(old["passed"], old["total"], old["detail"])
+            return Score(old["passed"], old["total"], old["detail"], old["info"]["completed"])
         shutil.rmtree(d, ignore_errors=True)
         shutil.copytree(c / "files", d / "ws")
         meta, t = read_json(c / "meta.json"), time.time()
@@ -228,6 +231,7 @@ class Night:
             brief, info = {}, {"completed": False, "reason": f"{type(e).__name__}: {e}"[:400]}
         self.tick()
         s = gate.run_tests(d / "ws", (c / "test.py").read_text("utf8"))
+        s.done = info["completed"]
         from_prompt = {k for k, v in brief.items() if v["source"] == "prompt"}
         stated = set(meta["stated_slots"]) & set(brief)
         write_json(d / "score.json", {"passed": s.passed, "total": s.total, "detail": s.detail, "info": info, "brief": brief,
@@ -238,7 +242,8 @@ class Night:
     def score(self, harness: Path, label: str, beat: Card | None = None) -> Card:
         keys = sorted((tuple(k) for k in self.st["runs"]), key=lambda k: k[1])
         if beat:  # hardest first, so a useless change is dropped early
-            keys.sort(key=lambda k: beat.runs[f"{k[0]}#{k[1]}"].share if f"{k[0]}#{k[1]}" in beat.runs else 0)
+            was = {tuple(k.split("#")): (v.full, v.share) for k, v in beat.runs.items()}
+            keys.sort(key=lambda k: was.get((k[0], str(k[1])), (False, 0)))
         card = Card()
         for c, s in keys:
             card.runs[f"{c}#{s}"] = self.attempt(harness, label, c, s)
@@ -396,7 +401,7 @@ class Night:
                 continue
             cid, seed = k.split("#")
             d = self.dir / "runs" / harness.name / f"{cid}-s{seed}"
-            out.append(f"##### ATTEMPT {k}: {s.passed}/{s.total} tests passed\n{trace_text(d / 'trace.jsonl')}\n"
+            out.append(f"##### ATTEMPT {k}: {s.passed}/{s.total} tests passed{'' if s.done else ', but the student never finished, so the user got nothing'}\n{trace_text(d / 'trace.jsonl')}\n"
                        f"TEST FAILURES\n{s.detail[-3500:]}\nFINAL FILES\n{show_files(d / 'ws', 3500, 12000)}")
         return "\n\n".join(out)
 

@@ -35,3 +35,15 @@ def test_failed_step_restarts_from_clean_files(tmp_path):
     r = Student(s, Harness(h), ws, tmp_path / "t.jsonl").run("go", {})
     assert r["completed"] and s.temps == [None, None, 0.7]
     assert [p.name for p in ws.iterdir()] == ["in.txt"] and (ws / "in.txt").read_text() == "input"
+
+
+def test_running_out_of_actions_is_fine_if_the_check_passes(tmp_path):
+    h = tmp_path / "h"; h.mkdir()
+    (h / "steps.yaml").write_text("steps:\n  - {id: a, goal: g, max_turns: 1, tries: 1, check: right}\n")
+    (h / "checks.py").write_text("def right(brief):\n    return [] if open('a.txt').read() == 'good' else ['wrong']\n")
+    for content, done in (("good", True), ("bad", False)):
+        s = Server(("write_file", {"path": "a.txt", "content": content}))
+        s.acts.append(("finish", {}))
+        ws = tmp_path / content; ws.mkdir()
+        r = Student(s, Harness(h), ws, tmp_path / "t.jsonl").run("go", {})
+        assert r["completed"] is done and len(s.acts) == (0 if done else 1)

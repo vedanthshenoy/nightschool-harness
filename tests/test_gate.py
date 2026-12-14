@@ -34,3 +34,8 @@ def test_no_gain_on_hardest_runs_stops():
     old = card(a_1=(0, 4), b_1=(1, 4), c_1=(2, 4), d_1=(3, 4))
     assert no_gain(card(a_1=(0, 4), b_1=(1, 4), c_1=(2, 4)), old) and not no_gain(card(a_1=(1, 4), b_1=(1, 4), c_1=(2, 4)), old)
     assert not no_gain(card(a_1=(0, 4), b_1=(0, 4)), old)
+
+
+def test_unfinished_work_is_not_a_success():
+    right_but_unfinished = Score(4, 4, done=False)
+    assert not right_but_unfinished.full and not ready([Score(4, 4)] * 3, [Score(4, 4)] * 7 + [right_but_unfinished] * 2)

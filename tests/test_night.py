@@ -134,3 +134,11 @@ def test_polish_never_trades_correctness(go):
     n, st = go(t)
     assert [(p["version"], p["kept"], p["good"]) for p in st["polish"]] == [("v002", False, False), ("v003", True, False), ("v003", False, True)]
     assert json.loads((n.out / "active.json").read_text())["version"] == "v003" and st["status"] == "promoted"
+
+
+def test_unfinished_runs_block_promotion(go, monkeypatch):
+    real = FakeStudent.run
+    monkeypatch.setattr(FakeStudent, "run", lambda self, *a: {**real(self, *a), "completed": self.seed != 12 or self.h.root.name != "v001",
+                                                              "failed_step": "do"})
+    n, st = go(FakeTeacher([3, 3]))
+    assert [c["unseen"] for c in st["confirmations"]] == ["6/9", "9/9"] and st["status"] == "promoted" and st["best"] == "v002"

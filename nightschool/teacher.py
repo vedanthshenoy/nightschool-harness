@@ -253,6 +253,7 @@ and improve the harness. {push}
 
 Return the full new content of every file you change (card.md, steps.yaml, tools.py, checks.py, defaults.yaml) and nothing else.
 The change is kept only if the pass rate goes up, so it must help tasks of this kind in general, not just these examples.
+If the final files also contain dead or leftover code that a user would notice, prevent that in the same change, in a tool or check.
 
 {FORMAT}
 

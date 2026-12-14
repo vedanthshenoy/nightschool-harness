@@ -15,14 +15,16 @@ PROMOTE_UNSEEN = 8 / 9     # share of unseen attempts
 
 @dataclass
 class Score:
-    """One attempt: how many hidden tests passed."""
+    """One attempt: how many hidden tests passed, and whether the student finished. Unfinished work is never handed to the
+    user, so it does not count as a success even when its files happen to be right."""
     passed: int
     total: int
     detail: str = ""
+    done: bool = True
 
     @property
     def full(self) -> bool:
-        return self.total > 0 and self.passed == self.total
+        return self.done and self.total > 0 and self.passed == self.total
 
     @property
     def share(self) -> float:

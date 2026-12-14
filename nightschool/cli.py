@@ -78,9 +78,9 @@ def report(task: str) -> str:
     d = DATA / "tasks" / task
     st, use = read_json(d / "state.json"), read_json(d / "usage.json") or {}
     L = [f"# {task}: {st['status']}", st.get("why", ""), ""]
-    b = st.get("baseline")
-    if b:
-        L.append(f"- Without a harness: {b['full']}/{b['of']} tasks fully correct ({b['share']:.0%} of hidden tests)")
+    for k, what in (("baseline", "Prompt only, no harness"), ("baseline_card", "Prompt and task card, no harness")):
+        if b := st.get(k):
+            L.append(f"- {what}: {b['full']}/{b['of']} tasks fully correct ({b['share']:.0%} of hidden tests)")
     for c in st.get("confirmations", []):
         L.append(f"- {c['version']} with Claude off: original {c['original']}, unseen {c['unseen']}")
     if st.get("local_only"):

@@ -89,7 +89,7 @@ class Teacher:
         self.dir, self.model, self.offline = Path(log_dir), model, False
         self.dir.mkdir(parents=True, exist_ok=True)
         self.calls = len(list(self.dir.glob("*.json")))
-        self.out_tokens = 0
+        self.out_tokens = sum((json.loads(p.read_text("utf8")).get("usage") or {}).get("output_tokens", 0) for p in self.dir.glob("*.json"))
 
     def call(self, role: str, prompt: str, schema: dict, timeout: int = 1500) -> dict:
         if self.offline:

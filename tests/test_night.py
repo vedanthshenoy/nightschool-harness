@@ -113,3 +113,12 @@ def test_outward_sessions_are_never_replayed(go):
     t = FakeTeacher([3])
     st = go(t, tool="mcp__claude-in-chrome__computer")[1]
     assert st["status"] == "error" and "not replayable" in st["why"] and t.calls == 0
+
+
+def test_engine_failure_is_not_scored(go, monkeypatch):
+    from nightschool.server import ServerDown
+
+    def boom(self, *a): raise ServerDown("out of memory")
+    monkeypatch.setattr(FakeStudent, "run", boom)
+    n, st = go(FakeTeacher([3]))
+    assert st["status"] == "error" and not list((n.dir / "runs").rglob("score.json"))

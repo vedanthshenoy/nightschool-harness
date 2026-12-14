@@ -13,6 +13,7 @@ from .harness import Harness, HarnessError, write_bare
 from .history import prefs_text
 from .paths import DATA, HARNESSES, read_json, write_json, write_tree
 from .sandbox import SandboxError
+from .server import ServerDown
 from .student import Student, clip, peek
 from .teacher import TeacherError, UsageLimit
 
@@ -84,8 +85,8 @@ class Night:
             self.local_work()
         except Deadline as e:
             self.finish("deadline", str(e))
-        except (TeacherError, SandboxError) as e:
-            self.finish("error", str(e))
+        except (TeacherError, SandboxError, ServerDown, OSError) as e:
+            self.finish("error", f"{type(e).__name__}: {e}")
         return self.st
 
     def finish(self, status: str, why: str) -> None:
@@ -218,9 +219,9 @@ class Night:
         try:
             brief = intent.answer(st.make_brief(meta["prompt"], self.task), {})
             info = st.run(meta["prompt"], brief)
-        except (RuntimeError, OSError) as e:
-            if isinstance(e, SandboxError):
-                raise
+        except (SandboxError, ServerDown):
+            raise
+        except RuntimeError as e:
             brief, info = {}, {"completed": False, "reason": f"{type(e).__name__}: {e}"[:400]}
         self.tick()
         s = gate.run_tests(d / "ws", (c / "test.py").read_text("utf8"))
@@ -244,13 +245,20 @@ class Night:
         return card
 
     def baseline(self) -> None:
-        if "baseline" not in self.st:
-            self.say("Baseline: the student with your prompt and no harness")
-            bare = write_bare(self.dir / "bare")
-            runs = [self.attempt(bare, "baseline", c, s) for c in self.st["train"] + self.st["unseen"] for s in (1,)]
-            self.st["baseline"] = {"full": sum(s.full for s in runs), "of": len(runs), "share": round(sum(s.share for s in runs) / len(runs), 3)}
+        """Two reference points. With only the prompt the student cannot know your file names and layout, so it mostly measures those.
+        With the card it knows them, and what is left is what the harness itself has to fix."""
+        cases = self.st.setdefault("baseline_cases", self.st["train"] + self.st["unseen"])
+        for key, label, what in (("baseline", "baseline", "your prompt only"), ("baseline_card", "baseline-card", "your prompt and the task card")):
+            if key in self.st:
+                continue
+            self.say(f"Baseline: the student with {what}")
+            bare = write_bare(self.dir / label)
+            if key == "baseline_card":
+                (bare / "card.md").write_text(self.st["card"], "utf8")
+            runs = [self.attempt(bare, label, c, 1) for c in cases]
+            self.st[key] = {"full": sum(s.full for s in runs), "of": len(runs), "share": round(sum(s.share for s in runs) / len(runs), 3)}
             self.save()
-            self.say(f"Baseline: {self.st['baseline']['full']}/{len(runs)} tasks fully correct, {self.st['baseline']['share']:.0%} of hidden tests")
+            self.say(f"Baseline with {what}: {self.st[key]['full']}/{len(runs)} tasks fully correct, {self.st[key]['share']:.0%} of hidden tests")
 
     # ---- learning
 

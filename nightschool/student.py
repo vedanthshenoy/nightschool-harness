@@ -12,6 +12,7 @@ from .harness import Harness, call_cmd
 
 OBS_CHARS = 3500
 NOTE_CHARS = 1500
+READ_ONLY = {"list_files", "read_file"}
 SKIP = {"__pycache__", ".git", "node_modules", ".pytest_cache", ".claude"}
 
 
@@ -162,6 +163,9 @@ class Student:
                 if key == last and name != "run":
                     obs = "You just did exactly this. Do something different.\n" + obs
                 last = key
+                if step.get("auto_finish") and step.get("check") and name not in READ_ONLY and not self._check(step, brief):
+                    self.log("action", step=step["id"], tool=name, args=args, thought=act.get("thought"), result=obs)
+                    return True, clip(obs, NOTE_CHARS)
             left = max_turns - n - 1
             obs = clip(obs) + (f"\n({left} actions left in this step)" if left <= 3 else "")
             self.log("action", step=step["id"], tool=name, args=args, thought=act.get("thought"), result=obs)

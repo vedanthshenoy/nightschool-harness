@@ -69,6 +69,9 @@ steps.yaml
       max_turns: 10           # actions allowed
       check: check_fn         # optional function in checks.py, run when the student calls finish
       retries: 3              # failed checks tolerated
+      auto_finish: true       # optional: run the check after every action that can change files and end the step as soon as it
+                              # passes, without waiting for `finish`. Saves calls and stops the student from wandering on. The
+                              # last action's result becomes the note. Not for the final step, whose summary the user reads.
       tries: 2                # if the step still fails: clean files, empty conversation, new random seed, start the step again
 Built-in tools: list_files(), read_file(path,start), write_file(path,content), replace_text(path,old,new), run(cmd), finish(summary)
 
@@ -86,6 +89,8 @@ WHAT THIS STUDENT IS LIKE (measured)
 - It fixes a bug only if the message names the exact line and the exact change. It cannot trace values: shown a KeyError or a
   "keys must be str" caused by a wrongly named loop variable, it re-submits the same code. Longer reasoning does not help, and
   neither does a fresh look at the same code (2 of 16 fixed).
+- After saving a correct function it often does not stop: it goes on to write later parts (up to 4 wasted calls per step).
+  auto_finish ends the step the moment the check passes.
 - Starting over from clean files is cheap (about a minute) and often better than debugging.
 - It copies a described data shape or signature faithfully, and follows short numbered instructions well.
 So design steps that prevent bugs: one small function per step, with its exact signature, the exact shape of what it returns and one

@@ -47,3 +47,13 @@ def test_running_out_of_actions_is_fine_if_the_check_passes(tmp_path):
         ws = tmp_path / content; ws.mkdir()
         r = Student(s, Harness(h), ws, tmp_path / "t.jsonl").run("go", {})
         assert r["completed"] is done and len(s.acts) == (0 if done else 1)
+
+
+def test_auto_finish_ends_the_step_when_the_check_passes(tmp_path):
+    h = tmp_path / "h"; h.mkdir()
+    (h / "steps.yaml").write_text("steps:\n  - {id: a, goal: g, check: right, auto_finish: true}\n  - {id: b, goal: g}\n")
+    (h / "checks.py").write_text("def right(brief):\n    return [] if open('a.txt').read() == 'good' else ['wrong']\n")
+    s = Server(("write_file", {"path": "a.txt", "content": "bad"}), ("write_file", {"path": "a.txt", "content": "good"}), ("finish", {"summary": "b done"}))
+    ws = tmp_path / "ws"; ws.mkdir()
+    r = Student(s, Harness(h), ws, tmp_path / "t.jsonl").run("go", {})
+    assert r["completed"] and r["message"] == "b done" and r["calls"] == 3

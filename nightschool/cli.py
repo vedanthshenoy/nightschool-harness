@@ -64,7 +64,7 @@ def cmd_night(a) -> int:
             n = Night(d, t, srv, deadline=end, say=lambda m: print(m, flush=True))
             st = n.run()
             meta = read_json(d / "session.json")
-            meta["state"] = "done" if st["status"] == "promoted" else "skipped" if "not replayable" in st["why"] else "queued"
+            meta["state"] = "done" if st.get("goal") in ("met", "stopped") and st["status"] == "promoted" else "skipped" if "not replayable" in st["why"] else "queued"
             write_json(d / "session.json", meta)
             if n.task:
                 write_json(n.dir / "usage.json", {"claude_calls": t.calls, "claude_output_tokens": t.out_tokens})
@@ -82,10 +82,7 @@ def report(task: str) -> str:
         if b := st.get(k):
             L.append(f"- {what}: {b['full']}/{b['of']} tasks fully correct ({b['share']:.0%} of hidden tests)")
     for c in st.get("confirmations", []):
-        L.append(f"- {c['version']} with Claude off: original {c['original']}, unseen {c['unseen']}")
-    for p in st.get("polish", []):
-        L.append("- Review: good enough to hand over" if p["good"] else
-                 f"- Review change {p['version']} {'kept' if p['kept'] else 'rejected'}: {' '.join(p['change'].split())[:300]}")
+        L.append(f"- {c['version']} with Claude off: original {c['original']}, unseen {c['unseen']}" + (f", median {c['minutes']} min" if "minutes" in c else ""))
     if st.get("local_only"):
         L.append(f"- Extra local runs after the usage limit: {st['local_only']}")
     L.append(f"- Claude calls: {use.get('claude_calls', '?')}, output tokens: {use.get('claude_output_tokens', '?')}")
@@ -97,7 +94,10 @@ def report(task: str) -> str:
             L.append(f"- Details stated in the prompt but missed: {sum(len(m['missed_slots']) for m in briefs)} across {len(briefs)} runs")
     if st.get("history"):
         L.append("\n## Harness changes")
-        L += [f"- {h['version']} {'kept' if h['kept'] else 'rejected'} ({h['was'][0]} -> {h['score'][0]} correct): {h['change'][:300]}" for h in st["history"]]
+        for h in st["history"]:
+            def short(x): return f"{x['correct']}/{x['runs']} correct, {x['minutes']} min" if isinstance(x, dict) else f"{x[0]} correct"
+            L.append(f"- {h['version']} {'kept' if h['kept'] else 'rejected'}" + (f", for {h['gap']}" if h.get("gap") else "") + f" (from {short(h['was'])}"
+                     + (f" to {short(h['score'])}" if h.get("score") else ", stopped by the quick test") + f"): {' '.join(h['change'].split())[:300]}")
     text = "\n".join(L)
     (d / "report.md").write_text(text, "utf8")
     return text
@@ -193,6 +193,68 @@ def cmd_profile(a) -> int:
     return 0
 
 
+def _night_for(task: str):
+    """A Night object for a task that already has cases, to judge or extend its evals. No model is started."""
+    from .night import Night
+    from .teacher import Teacher
+    d = next((d for d, s in queued() if s.get("task") == task), None)
+    if not d or not (DATA / "tasks" / task / "state.json").exists():
+        raise SystemExit(f"No task called `{task}`. Known: {', '.join(p.parent.name for p in (DATA / 'tasks').glob('*/state.json')) or 'none'}")
+    n = Night(d, Teacher(DATA / "teacher" / d.name[:8]), None, deadline=time.time() + 1e9)
+    n.st = read_json(n.dir / "state.json")
+    return n
+
+
+def cmd_eval(a) -> int:
+    """`eval <task>` shows every version against the goal. `eval add <task> "<rule>"` adds your own rule."""
+    from . import evals
+    if a.words[0] == "add":
+        if len(a.words) != 3:
+            raise SystemExit('Use: nightschool eval add <task> "never round the totals"')
+        return add_rule(_night_for(a.words[1]), a.words[2])
+    n = _night_for(a.words[0])
+    if a.audit:
+        n.audit_evals()
+    goal = evals.Goal.load(n.task)
+    active = (read_json(n.out / "active.json") or {}).get("version")
+    print(f"{n.task}\n{'version':10}{'runs':>5}{'correct':>9}{'finished':>10}{'words':>7}{'questions':>11}{'message':>9}{'clean':>7}{'median min':>12}")
+    for d in sorted((n.dir / "runs").iterdir()):
+        r = list(n.seen(d).runs.values())
+        if r:
+            ok = lambda k: sum(k not in s.faults for s in r)
+            mid = sorted(s.minutes for s in r)[len(r) // 2]
+            print(f"{d.name + ('*' if d.name == active else ''):14}{len(r):>1}{sum(s.full for s in r):>9}{sum(s.done for s in r):>10}{ok('words'):>7}"
+                  f"{ok('questions'):>11}{ok('message'):>9}{ok('clean'):>7}{mid:>12.1f}")
+            if d.name == active:
+                todo = goal.gaps(r)
+    print("\n* in use. message and clean are judged on finished runs only.")
+    if active:
+        print("Goal: " + ("met" if not todo else "open: " + "; ".join(g[1] for g in todo)) + f"  ({evals.EVALS / n.task / 'goal.yaml'})")
+    return 0
+
+
+def add_rule(n, sentence: str) -> int:
+    """A sentence becomes a test. It counts only if every accepted result follows it and broken ones do not."""
+    from . import gate
+    from .night import slug
+    cases, problem = n.st["train"] + n.st["unseen"], ""
+    for _ in range(3):
+        r = n.t.rule(sentence, n.st["card"], "\n\n".join(n.case_text(c) for c in cases[:3]), problem)
+        if r["conflict"].strip():
+            print(f"Claude says the accepted results do not follow this rule: {r['conflict']}")
+        bad = [c for c in cases if not gate.run_tests(n.case(c) / "reference", r["test"], n.case(c)).full]
+        missed, broken = gate.survivors(n.case(cases[0]), r["test"], r["wrong"])
+        if not bad and not missed and len(broken) < len(r["wrong"]):
+            p = n.evals / n.task / "rules" / f"{slug(r['name'])}.py"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(f"# {sentence}\n{r['test']}", "utf8", newline="\n")
+            print(f"Added {p}. It now counts as a must for every run of {n.task}.")
+            return 0
+        problem = (f"The accepted results of {bad} fail it. " if bad else "") + (f"These violations pass: {[w['name'] for w in missed]}. " if missed else "") + "; ".join(broken)
+    print(f"Could not turn this into a reliable test: {problem}")
+    return 1
+
+
 TASK_NAME = "Nightschool"
 
 
@@ -238,6 +300,8 @@ def main(argv=None) -> int:
     p.add_argument("--session", "--task", help="one session id or task name"); p.add_argument("--until", default="07:00")
     p.add_argument("--model", help="Claude model for the teacher"); p.add_argument("--force", action="store_true"); p.set_defaults(f=cmd_night)
     p = sub.add_parser("report", help="what the nights achieved"); p.add_argument("task", nargs="?"); p.set_defaults(f=cmd_report)
+    p = sub.add_parser("eval", help="every version against the goal; `eval add <task> \"<rule>\"` adds your own rule")
+    p.add_argument("words", nargs="+", metavar="task"); p.add_argument("--audit", action="store_true", help="check the hidden tests with planted mistakes first"); p.set_defaults(f=cmd_eval)
     p = sub.add_parser("run", help="do a task locally with a learned harness")
     p.add_argument("prompt"); p.add_argument("--folder", default="."); p.add_argument("--task"); p.set_defaults(f=cmd_run)
     p = sub.add_parser("discover", help="find tasks you keep asking for"); p.set_defaults(f=cmd_discover)

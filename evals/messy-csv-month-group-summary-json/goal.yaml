@@ -1,0 +1,11 @@
+# The goal for `messy-csv-month-group-summary-json`. Edit the numbers freely: the next night works towards them.
+must:                  # without these a harness is not ready. A run counts only if the student finished it by itself.
+  original: 3          # correct runs out of 3 on your original task
+  unseen: 8            # correct runs out of 9 on tasks the harness builder never saw
+want:                  # what the loop improves next, best first. Number = runs that may still get it wrong
+  words: 0             # every detail you stated was used
+  questions: 0         # no needless question
+  message: 0           # the final message is true
+  clean: 0             # no leftover code, stray files or edited inputs
+  minutes: 5           # median minutes per run
+stop_after: 4          # changes in a row that bring nothing

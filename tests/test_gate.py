@@ -1,4 +1,10 @@
-from nightschool.gate import Card, Score, better, hopeless, leaked, ready
+from nightschool.evals import Goal
+from nightschool.gate import Card, Score, better, hopeless, leaked
+from nightschool.gate import ready as _ready
+
+
+def ready(a, b):
+    return _ready(a, b, Goal())
 
 
 def card(**k):
@@ -39,3 +45,18 @@ def test_no_gain_on_hardest_runs_stops():
 def test_unfinished_work_is_not_a_success():
     right_but_unfinished = Score(4, 4, done=False)
     assert not right_but_unfinished.full and not ready([Score(4, 4)] * 3, [Score(4, 4)] * 7 + [right_but_unfinished] * 2)
+
+
+def test_correct_first_then_other_evals_then_time():
+    def c(full=3, faults=0, minutes=8.0):
+        return Card({f"a#{i}": Score(4 if i < full else 3, 4, faults={"clean": ["x"]} if i < faults else {}, minutes=minutes) for i in range(3)})
+    assert not better(c(full=2, minutes=1), c())                 # faster, but loses a correct run
+    assert better(c(minutes=7), c()) and not better(c(minutes=7.5), c())  # 10% faster counts, 6% is noise
+    assert better(c(minutes=20), c(faults=1)) and not better(c(faults=1, minutes=1), c())
+
+
+def test_goal_names_the_biggest_gap_first():
+    ok = Score(4, 4, minutes=9)
+    g = Goal()
+    assert [x[0] for x in g.gaps([ok, Score(4, 4, done=False, minutes=9), Score(4, 4, faults={"clean": ["x"]}, minutes=9)])] == ["correct", "clean", "minutes"]
+    assert g.gaps([Score(4, 4, minutes=4)] * 3) == []

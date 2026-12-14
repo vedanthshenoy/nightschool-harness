@@ -1,6 +1,7 @@
 """The goldfish: runs a harness step by step, starting from a fresh context at every step."""
 from __future__ import annotations
 
+import base64
 import difflib
 import json
 import re
@@ -9,6 +10,7 @@ from pathlib import Path
 
 from . import intent, sandbox
 from .harness import Harness, call_cmd
+from .paths import write_json
 
 OBS_CHARS = 3500
 NOTE_CHARS = 1500
@@ -89,11 +91,14 @@ class Student:
         self.log("brief", filled=filled, brief=brief)
         return brief
 
-    def run(self, prompt: str, brief: dict) -> dict:
+    def run(self, prompt: str, brief: dict, *, first: str | None = None, last: str | None = None, notes: list[str] | None = None) -> dict:
+        """The whole harness, or only the steps from `first` to `last`, continuing in a folder saved by an earlier run."""
         self.log("start", prompt=prompt, assumptions=intent.assumptions(brief))
-        notes: list[str] = []
+        notes, given = list(notes or []), self._files()
         summary = ""
-        for step in self.h.steps:
+        ids = [s["id"] for s in self.h.steps]
+        for step in self.h.steps[ids.index(first) if first else 0:ids.index(last) + 1 if last else None]:
+            self._save_point(step["id"], notes, given)
             if step.get("auto"):
                 r = self._call(step["auto"], {})
                 notes.append(f"[{step['id']}] {clip(r, 2500)}")
@@ -114,6 +119,23 @@ class Student:
                 return {"completed": False, "failed_step": step["id"], "reason": summary, **self.stats}
             notes.append(f"[{step['id']}] {summary[:NOTE_CHARS]}")
         return {"completed": True, "message": summary, **self.stats}
+
+    def _save_point(self, step: str, notes: list[str], given: dict) -> None:
+        """What the folder looks like before this step, as the difference from the start. Lets a changed step be tried on its own."""
+        now = self._files()
+        new = {p.relative_to(self.ws).as_posix(): base64.b64encode(d).decode() for p, d in now.items() if given.get(p) != d}
+        if sum(map(len, new.values())) < 3_000_000:
+            write_json(self.trace.parent / "points" / f"{step}.json",
+                       {"notes": notes, "files": new, "gone": [p.relative_to(self.ws).as_posix() for p in given if p not in now]})
+
+    def resume(self, point: dict) -> list[str]:
+        for rel in point["gone"]:
+            sandbox.safe_path(self.ws, rel).unlink(missing_ok=True)
+        for rel, data in point["files"].items():
+            p = sandbox.safe_path(self.ws, rel)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(base64.b64decode(data))
+        return point["notes"]
 
     def _files(self) -> dict:
         return {p: p.read_bytes() for p in self.ws.rglob("*") if p.is_file() and not SKIP & set(p.relative_to(self.ws).parts)}

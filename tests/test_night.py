@@ -35,19 +35,23 @@ class FakeTeacher:
                         "reference": [{"path": "out.txt", "content": f"WORD{self.n}"}], "test": TEST, "stated_slots": []})
         return out
 
-    def review(self, h, results, hist, problem=""):
-        self._c(); self.reviews = getattr(self, "reviews", 0) + 1
-        self.seen_results = results
-        q = self.polish.pop(0) if getattr(self, "polish", None) else None
-        return {"good": q is None, "problems": ["p"], "change": "c", "files": [] if q is None else [steps(q)]}
+    def audit(self, card, cases, problem=""):
+        self._c(); ids = [l.split()[2] for l in cases.splitlines() if l.startswith("##### TASK")]
+        wrong = [{"name": f"w{i}", "edits": [{"path": "out.txt", "delete": True}]} for i in range(3)]
+        return [{"id": i, "kinds": [{"test": "test_a", "kind": "result"}], "wrong": wrong + [getattr(self, "extra_wrong", wrong[0])]} for i in ids]
+
+    def strengthen(self, card, case, missed, problem=""):
+        self._c(); self.strengthened = getattr(self, "strengthened", 0) + 1
+        return {"test": TEST + "\ndef test_b():\n    assert not __import__('os').path.exists('in.txt.bak')\n    assert open('out.txt').read().isupper() and 'x' not in open('in.txt').read()\n",
+                "acceptable": [], "kinds": [{"test": "test_a", "kind": "result"}, {"test": "test_b", "kind": "words"}]}
 
     def build(self, *a): self._c(); return {"rationale": "r", "files": [steps(self.q.pop(0))]}
 
-    def repair(self, h, e, hist, stuck, problem=""):
-        self._c(); self.stuck.append(stuck)
+    def repair(self, h, gap, e, hist, stuck, problem=""):
+        self._c(); self.stuck.append(stuck); self.gaps = getattr(self, "gaps", []) + [gap]
         if self.limit is not None and len(self.stuck) > self.limit:
             raise UsageLimit("You've hit your usage limit")
-        return {"diagnosis": "d", "change": f"c{len(self.stuck)}", "files": [steps(self.q.pop(0))]}
+        return {"diagnosis": "d", "change": f"c{len(self.stuck)}", "target_step": "do", "files": [steps(self.q.pop(0))]}
 
 
 class FakeStudent:
@@ -63,7 +67,11 @@ class FakeStudent:
         src = (self.ws / "in.txt").read_text()
         if q == 3 or (q == 2 and self.seed != 12) or (q == 1 and src == "hello"):
             (self.ws / "out.txt").write_text(src.upper())
-        return {"completed": True}
+        if q == 4 or q == 5:  # correct; 4 leaves a stray file behind
+            (self.ws / "out.txt").write_text(src.upper())
+        if q == 4:
+            (self.ws / "notes.tmp").write_text("x")
+        return {"completed": True, "message": "out.txt now has the text in capital letters."}
 
 
 class FakeServer:
@@ -72,7 +80,7 @@ class FakeServer:
 
 @pytest.fixture
 def go(tmp_path, monkeypatch):
-    monkeypatch.setattr(N, "DATA", tmp_path / "data"); monkeypatch.setattr(N, "HARNESSES", tmp_path / "h")
+    monkeypatch.setattr(N, "DATA", tmp_path / "data"); monkeypatch.setattr(N, "HARNESSES", tmp_path / "h"); monkeypatch.setattr(N, "EVALS", tmp_path / "evals")
     s = tmp_path / "s"
     for d, f, c in (("before", "in.txt", "hello"), ("after", "in.txt", "hello"), ("after", "out.txt", "HELLO")):
         (s / d).mkdir(parents=True, exist_ok=True); (s / d / f).write_text(c)
@@ -130,11 +138,25 @@ def test_engine_failure_is_not_scored(go, monkeypatch):
     assert st["status"] == "error" and not list((n.dir / "runs").rglob("score.json"))
 
 
-def test_polish_never_trades_correctness(go):
-    t = FakeTeacher([3]); t.polish = [2, 3]  # the first fix breaks one confirmation seed, the second is fine
+def test_loop_goes_on_until_the_goal_is_met(go):
+    t = FakeTeacher([4, 1, 5])  # v001 is correct but messy, v002 is tidy but loses correct runs, v003 is right
     n, st = go(t)
-    assert [(p["version"], p["kept"], p["good"]) for p in st["polish"]] == [("v002", False, False), ("v003", True, False), ("v003", False, True)]
-    assert json.loads((n.out / "active.json").read_text())["version"] == "v003" and st["status"] == "promoted"
+    assert [(h["version"], h["gap"], h["kept"]) for h in st["history"]] == [("v002", "clean", False), ("v003", "clean", True)]
+    assert json.loads((n.out / "active.json").read_text())["version"] == "v003" and st["goal"] == "met" and "stray" not in st["why"]
+
+
+def test_unreachable_goal_stops_and_keeps_what_works(go):
+    n, st = go(FakeTeacher([4, 4, 4, 4, 4]))
+    assert st["status"] == "promoted" and st["goal"] == "stopped" and "no leftover code" in st["why"]
+    assert json.loads((n.out / "active.json").read_text())["version"] == "v001" and len(st["history"]) == 4
+
+
+def test_planted_mistakes_must_be_caught(go):
+    t = FakeTeacher([3]); t.extra_wrong = {"name": "touched input", "edits": [{"path": "in.txt", "old": "o", "new": "x"}, {"path": "out.txt", "old": "O", "new": "X"}]}
+    n, st = go(t)
+    m = json.loads((n.case("original") / "meta.json").read_text())
+    assert t.strengthened == 6 and m["audit"] == {"wrong": 4, "missed_at_first": 1, "missed": [], "acceptable": []}
+    assert m["kinds"]["test_b"] == "words" and "test_b" in (n.case("original") / "test.py").read_text()
 
 
 def test_unfinished_runs_block_promotion(go, monkeypatch):
@@ -145,11 +167,11 @@ def test_unfinished_runs_block_promotion(go, monkeypatch):
     assert [c["unseen"] for c in st["confirmations"]] == ["6/9", "9/9"] and st["status"] == "promoted" and st["best"] == "v002"
 
 
-def test_review_sees_the_attempt_that_was_lost(go, monkeypatch):
+def test_lost_unseen_run_becomes_training_and_is_replaced(go, monkeypatch):
     real = FakeStudent.run
-    monkeypatch.setattr(FakeStudent, "run", lambda self, *a: {**real(self, *a), "failed_step": "do",
-                                                              "completed": not (self.seed == 12 and (self.ws / "in.txt").read_text() == "word5")})
-    t = FakeTeacher([3])
+    monkeypatch.setattr(FakeStudent, "run", lambda self, *a, **k: {**real(self, *a), "failed_step": "do",
+                        "completed": not (self.h.root.name == "v001" and self.seed == 12 and (self.ws / "in.txt").read_text() == "word5")})
+    t = FakeTeacher([3, 3])
     n, st = go(t)
-    assert st["confirmations"][0]["unseen"] == "8/9" and st["status"] == "promoted" and "STILL LOSES" in t.seen_results and "#12" in t.seen_results
-    assert "v3" in st["train"] + st["unseen"] and len(st["unseen"]) == 3 and len(st["train"]) == 4
+    assert [(c["version"], c["unseen"]) for c in st["confirmations"]] == [("v001", "8/9"), ("v002", "9/9")] and st["goal"] == "met"
+    assert "v5" in st["train"] and len(st["unseen"]) == 3 and "1 of 7 runs" in t.gaps[0]

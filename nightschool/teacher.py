@@ -30,6 +30,10 @@ CASE = obj(id={**S, "description": "short kebab-case name"}, prompt=S, files=FIL
            stated_slots={"type": "array", "items": S})
 
 
+WRONG = obj(name=S, edits={"type": "array", "items": {"type": "object", "required": ["path"], "properties": {
+    "path": S, "old": S, "new": S, "delete": {"type": "boolean"}}}})
+
+
 class UsageLimit(RuntimeError):
     pass
 
@@ -251,16 +255,22 @@ EXAMPLE FILES
 {files}
 {_again(problem)}''', obj(rationale=S, files=FILES))
 
-    def repair(self, harness: str, evidence: str, history: str, stuck: bool, problem: str = "") -> dict:
+    def repair(self, harness: str, gap: str, evidence: str, history: str, stuck: bool, problem: str = "") -> dict:
         push = ('''Three changes in a row did not help, so the current approach is not working. Change strategy: split the failing step
 into smaller ones, add a tool that does the exact work the student keeps getting wrong, or turn a step into code.''' if stuck else
-                "Make ONE focused change that fixes the most common root cause. Do not bundle unrelated edits.")
-        return self.call("repair", f'''A small local model failed tasks while using the harness below. Read the raw attempts, find the root cause,
-and improve the harness. {push}
+                "Make ONE focused change that fixes the root cause of that gap. Do not bundle unrelated edits.")
+        return self.call("repair", f'''A small local model works with the harness below. A loop improves the harness until it meets a goal.
+
+THE BIGGEST GAP TO THE GOAL NOW
+{gap}
+
+Read the evidence, find the root cause, and improve the harness. {push}
 
 Return the full new content of every file you change (card.md, steps.yaml, tools.py, checks.py, defaults.yaml) and nothing else.
-The change is kept only if the pass rate goes up, so it must help tasks of this kind in general, not just these examples.
-If the final files also contain dead or leftover code that a user would notice, prevent that in the same change, in a tool or check.
+- The change is kept only if it gets closer to the goal. Correct results count first: a change that loses one correct run is
+  rejected, whatever else it improves. Never weaken a check.
+- It must help tasks of this kind in general, not just these examples.
+- target_step: the id of the last step whose behaviour your change is meant to improve. It is replayed first, as a quick test.
 
 {FORMAT}
 
@@ -270,31 +280,59 @@ CURRENT HARNESS
 CHANGES TRIED SO FAR
 {history or "none"}
 
-FAILED ATTEMPTS (raw)
+EVIDENCE (raw)
 {evidence}
-{_again(problem)}''', obj(diagnosis=S, change=S, files=FILES))
+{_again(problem)}''', obj(diagnosis=S, change=S, target_step=S, files=FILES))
 
+    def audit(self, card: str, cases: str, problem: str = "") -> list[dict]:
+        return self.call("audit", f'''You check the checkers. Below are tasks with their request, accepted result and hidden test. For each task return:
+- kinds: for EVERY test function its name and kind. "words" if it checks a detail the request itself states (a name, an order,
+  what to do with bad rows), otherwise "result".
+- wrong: 4 plausible WRONG results, the kind of mistake a small model makes and a user would be annoyed by: for example a line
+  number off by one, an output file that was never written, one kind of bad row silently counted, a stated detail ignored.
+  Each is the accepted result with 1-3 small edits: path, and either old/new (old occurs exactly once in that file) or delete: true.
+  The edit must break something the request or the card decides. Do not list harmless differences.
+A good hidden test fails on every one of them.
 
-    def review(self, harness: str, results: str, history: str, problem: str = "") -> dict:
-        return self.call("review", f'''The harness below already makes a small local model pass every hidden test. Now judge the finished work the way the
-user would when opening the files: is anything wrong that tests do not catch? Look for dead or duplicated code, leftover files,
-misleading comments, a final message that is unclear, incomplete or untrue, and steps that waste time.
+TASK CARD
+{card}
 
-If the results are good enough to hand over, set good to true and return no files. Otherwise make one coherent change to the harness
-that prevents the most important problems. Prefer enforcing it in a tool or check over adding instructions. Do not weaken any check.
-Return the full new content of every file you change. Correctness must stay at 100%, so keep the change small.
+{cases}
+{_again(problem)}''', obj(cases={"type": "array", "items": obj(id=S, kinds={"type": "array", "items": obj(test=S, kind={"enum": ["words", "result"]})},
+                                                               wrong={"type": "array", "items": WRONG})}))["cases"]
 
-{FORMAT}
+    def strengthen(self, card: str, case: str, missed: str, problem: str = "") -> dict:
+        return self.call("strengthen", f'''{_EXAM}
+The hidden test below lets wrong results pass. Return the complete test file with the gaps closed. Keep every existing test that is
+right and keep their names. If one of the wrong results is actually acceptable under the request and the card, list its name in
+`acceptable` instead of testing for it. kinds gives the kind of every test function: "words" if it checks a detail the request states,
+otherwise "result".
 
-CURRENT HARNESS
-{harness}
+TASK CARD
+{card}
 
-EARLIER REVIEW CHANGES
-{history or "none"}
+{case}
 
-FINISHED RESULTS (several runs: final message, then files)
-{results}
-{_again(problem)}''', obj(good={"type": "boolean"}, problems={"type": "array", "items": S}, change=S, files=FILES))
+WRONG RESULTS THAT PASS
+{missed}
+{_again(problem)}''', obj(test=S, acceptable={"type": "array", "items": S}, kinds={"type": "array", "items": obj(test=S, kind={"enum": ["words", "result"]})}))
+
+    def rule(self, sentence: str, card: str, cases: str, problem: str = "") -> dict:
+        return self.call("rule", f'''{_EXAM}
+The user has a personal rule for this kind of task. Turn it into ONE test file with 1-3 test functions that works for EVERY task of
+this kind, whatever its file and column names. Besides the finished folder (the current directory) the test can read
+/harness/given (the untouched input files) and /harness/reference (an accepted result for the same task, to learn names from).
+The accepted results follow the rule unless you say otherwise in `conflict`.
+Also return `wrong`: 2 results that break the rule, as small edits of the accepted result of the first task (old occurs exactly once).
+
+THE RULE
+{sentence}
+
+TASK CARD
+{card}
+
+{cases}
+{_again(problem)}''', obj(name={**S, "description": "short snake_case name"}, test=S, conflict=S, wrong={"type": "array", "items": WRONG}))
 
 
 _EXAM = '''You are the examiner. You write hidden tests that decide whether a small model completed a task. The people building its

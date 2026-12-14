@@ -57,3 +57,16 @@ def test_auto_finish_ends_the_step_when_the_check_passes(tmp_path):
     ws = tmp_path / "ws"; ws.mkdir()
     r = Student(s, Harness(h), ws, tmp_path / "t.jsonl").run("go", {})
     assert r["completed"] and r["message"] == "b done" and r["calls"] == 3
+
+
+def test_one_step_can_be_replayed_from_a_save_point(tmp_path):
+    h = tmp_path / "h"; h.mkdir()
+    (h / "steps.yaml").write_text("steps:\n  - {id: a, goal: g}\n  - {id: b, goal: g}\n")
+    done = ("finish", {"summary": "a made a.txt"})
+    ws = tmp_path / "ws"; ws.mkdir(); (ws / "in.txt").write_text("in")
+    Student(Server(("write_file", {"path": "a.txt", "content": "A"}), done, done), Harness(h), ws, tmp_path / "t.jsonl").run("go", {})
+    point = json.loads((tmp_path / "points/b.json").read_text())
+    ws2 = tmp_path / "ws2"; ws2.mkdir(); (ws2 / "in.txt").write_text("in")
+    st = Student(Server(("finish", {"summary": "only b"})), Harness(h), ws2, tmp_path / "r/t.jsonl")
+    r = st.run("go", {}, first="b", last="b", notes=st.resume(point))
+    assert r["completed"] and r["calls"] == 1 and (ws2 / "a.txt").read_text() == "A" and point["notes"] == ["[a] a made a.txt"]

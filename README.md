@@ -23,6 +23,8 @@ alone. No fine-tuning: only the instructions, steps, tools and checks around the
 4. **Build and repair**: Claude writes the harness, the student tries, Claude sees the raw failures and makes one change at a time. A change
    is kept only if the score goes up. After three failures in a row it must change strategy.
 5. **Confirm**: variants the builder never saw, with Claude switched off. Ready means 3/3 on the original and at least 8/9 unseen.
+   An attempt counts only if every hidden test passes and the student finished by itself, because unfinished work is never handed over.
+6. **Review**: Claude reads finished results for what tests miss, such as leftover code. A fix must pass everything again to be kept.
 
 Stopping at a usage limit or the deadline is safe: the next night continues from the same state.
 

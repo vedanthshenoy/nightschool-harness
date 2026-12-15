@@ -67,6 +67,14 @@ class Night:
         return HARNESSES / self.task
 
     @property
+    def runs(self) -> Path:
+        """Runs of different model profiles are never compared with each other: a faster model is not a better harness."""
+        if getattr(self, "runs_root", None):
+            return self.runs_root
+        name = (getattr(self.server, "p", None) or {}).get("name", "")
+        return self.dir / ("runs" if name in ("", "baseline-q4km") else f"runs-{name}")
+
+    @property
     def evals(self) -> Path:
         return EVALS
 
@@ -275,7 +283,7 @@ class Night:
     def attempt(self, harness: Path, label: str, cid: str, seed: int) -> Score:
         """One student run on one case, from a clean copy, then judged. Finished attempts are not repeated."""
         self.tick()
-        c, d = self.case(cid), self.dir / "runs" / label / f"{cid}-s{seed}"
+        c, d = self.case(cid), self.runs / label / f"{cid}-s{seed}"
         if (d / "score.json").exists():
             return self.judge(d, cid)
         shutil.rmtree(d, ignore_errors=True)
@@ -479,7 +487,7 @@ class Night:
         to_end = sum(not s.get("auto") for s in b[start:]) <= 3
         stop = None if to_end else ids[max(start, ids.index(target) if target in ids else start)]
         order = sorted(card.runs, key=lambda k: (card.runs[k].full, -card.runs[k].minutes))
-        saved = [(k, p) for k in order if (p := self.dir / "runs" / old.name / k.replace("#", "-s") / "points" / f"{a[start]['id']}.json").exists()][:tries]
+        saved = [(k, p) for k in order if (p := self.runs / old.name / k.replace("#", "-s") / "points" / f"{a[start]['id']}.json").exists()][:tries]
         if len(saved) < 2:
             return ""
         bad, t = [], time.time()
@@ -515,7 +523,7 @@ class Night:
         for k, s in card.runs.items():
             if s.full:
                 continue
-            info = (read_json(self.dir / "runs" / h.name / f"{k.replace('#', '-s')}" / "score.json") or {}).get("info", {})
+            info = (read_json(self.runs / h.name / f"{k.replace('#', '-s')}" / "score.json") or {}).get("info", {})
             out.append(f"{k}: {s.passed}/{s.total} tests, " + ("finished" if s.done else f"stopped at {info.get('failed_step')}: {info.get('reason')}")
                        + f", {info.get('calls', '?')} actions. " + self.errors(s))
         out += [f"{k}: {n}: {'; '.join(x)[:200]}" for k, s in card.runs.items() for n, x in s.faults.items()]
@@ -528,7 +536,7 @@ class Night:
     def seen(self, h: Path) -> Card:
         """Every finished attempt of a harness version, from disk."""
         c = Card()
-        for f in sorted((self.dir / "runs" / h.name).glob("*/score.json")):
+        for f in sorted((self.runs / h.name).glob("*/score.json")):
             cid, seed = f.parent.name.rsplit("-s", 1)
             c.runs[f"{cid}#{seed}"] = self.judge(f.parent, cid)
         return c
@@ -537,7 +545,7 @@ class Night:
         """Raw material for the one gap the next change is about."""
         if gap == "correct":
             return self.evidence(h, card)
-        where = {k: self.dir / "runs" / h.name / k.replace("#", "-s") for k in card.runs}
+        where = {k: self.runs / h.name / k.replace("#", "-s") for k in card.runs}
         if gap == "minutes":
             slow = max(card.runs, key=lambda k: card.runs[k].minutes)
             return (evals.time_report(list(where.values())) + f"\n\nTHE SLOWEST RUN ({card.runs[slow].minutes:.1f} minutes, {slow})\n"
@@ -546,7 +554,7 @@ class Night:
         return "\n\n".join(f"PROBLEMS\n- " + "\n- ".join(card.runs[k].faults[gap]) + "\n" + self.result_text(h, *k.split("#")) for k in hit)
 
     def result_text(self, h: Path, cid: str, seed: int) -> str:
-        d = self.dir / "runs" / h.name / f"{cid}-s{seed}"
+        d = self.runs / h.name / f"{cid}-s{seed}"
         ends = [o for o in map(json.loads, open(d / "trace.jsonl", encoding="utf8")) if o["kind"] == "step_end"]
         given = {p.relative_to(self.case(cid) / "files") for p in (self.case(cid) / "files").rglob("*")}
         new = [p for p in sorted((d / "ws").rglob("*")) if p.is_file() and p.relative_to(d / "ws") not in given]
@@ -560,7 +568,7 @@ class Night:
             if s.full or len(out) >= limit:
                 continue
             cid, seed = k.split("#")
-            d = self.dir / "runs" / harness.name / f"{cid}-s{seed}"
+            d = self.runs / harness.name / f"{cid}-s{seed}"
             out.append(f"##### ATTEMPT {k}: {s.passed}/{s.total} tests passed{'' if s.done else ', but the student never finished, so the user got nothing'}\n{trace_text(d / 'trace.jsonl')}\n"
                        f"TEST FAILURES\n{s.detail[-3500:]}\nFINAL FILES\n{show_files(d / 'ws', 3500, 12000)}")
         return "\n\n".join(out)

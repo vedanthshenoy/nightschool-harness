@@ -218,12 +218,14 @@ def cmd_eval(a) -> int:
     goal = evals.Goal.load(n.task)
     active = (read_json(n.out / "active.json") or {}).get("version")
     print(f"{n.task}\n{'version':10}{'runs':>5}{'correct':>9}{'finished':>10}{'words':>7}{'questions':>11}{'message':>9}{'clean':>7}{'median min':>12}")
-    for d in sorted((n.dir / "runs").iterdir()):
+    for d in sorted(x for root in sorted(n.dir.glob("runs*")) for x in root.iterdir()):
+        n.runs_root = d.parent
         r = list(n.seen(d).runs.values())
         if r:
             ok = lambda k: sum(k not in s.faults for s in r)
             mid = sorted(s.minutes for s in r)[len(r) // 2]
-            print(f"{d.name + ('*' if d.name == active else ''):14}{len(r):>1}{sum(s.full for s in r):>9}{sum(s.done for s in r):>10}{ok('words'):>7}"
+            where = "" if d.parent.name == "runs" else "@" + d.parent.name[5:]
+            print(f"{d.name + where + ('*' if d.name == active and not where else ''):14}{len(r):>1}{sum(s.full for s in r):>9}{sum(s.done for s in r):>10}{ok('words'):>7}"
                   f"{ok('questions'):>11}{ok('message'):>9}{ok('clean'):>7}{mid:>12.1f}")
             if d.name == active:
                 todo = goal.gaps(r)

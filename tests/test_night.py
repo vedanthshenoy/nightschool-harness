@@ -175,3 +175,9 @@ def test_lost_unseen_run_becomes_training_and_is_replaced(go, monkeypatch):
     n, st = go(t)
     assert [(c["version"], c["unseen"]) for c in st["confirmations"]] == [("v001", "8/9"), ("v002", "9/9")] and st["goal"] == "met"
     assert "v5" in st["train"] and len(st["unseen"]) == 3 and "1 of 7 runs" in t.gaps[0]
+
+
+def test_runs_of_another_model_are_kept_apart(go, monkeypatch):
+    monkeypatch.setattr(FakeServer, "p", {"name": "small-fast"}, raising=False)
+    n, st = go(FakeTeacher([5]))
+    assert st["status"] == "promoted" and (n.dir / "runs-small-fast" / "v001").exists() and not (n.dir / "runs" / "v001").exists()

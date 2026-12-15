@@ -490,8 +490,10 @@ class Night:
         saved = [(k, p) for k in order if (p := self.runs / old.name / k.replace("#", "-s") / "points" / f"{a[start]['id']}.json").exists()][:tries]
         if len(saved) < 2:
             return ""
-        bad, t = [], time.time()
+        bad, t, was = [], time.time(), 0
         for i, (k, p) in enumerate(saved):
+            ends = [o for o in map(json.loads, open(p.parent.parent / "trace.jsonl", encoding="utf8")) if o["kind"] == "step_end"]
+            was += card.runs[k].full if to_end else any(o["ok"] for o in ends if o["step"] == (stop or ids[start]))
             self.tick()
             cid = k.rsplit("#", 1)[0]
             d = self.dir / "quick" / new.name / f"{i}-{cid}"
@@ -510,8 +512,10 @@ class Night:
             elif to_end and not (s := gate.run_tests(d / "ws", (self.case(cid) / "test.py").read_text("utf8"), self.case(cid))).full:
                 bad.append(f"{cid}: {s.passed}/{s.total} tests. " + self.errors(s))
         what = f"steps {ids[start]} to the end" if to_end else f"step {ids[start]}" + (f" to {stop}" if stop != ids[start] else "")
-        self.say(f"  quick test of {what}: {len(saved) - len(bad)}/{len(saved)} good in {(time.time() - t) / 60:.1f} min")
-        return f"quick test of {what} failed {len(bad)} of {len(saved)} times.\n  " + "\n  ".join(bad) if len(bad) > len(saved) // 4 else ""
+        good = len(saved) - len(bad)
+        self.say(f"  quick test of {what}: {good}/{len(saved)} good in {(time.time() - t) / 60:.1f} min, the current harness had {was}/{len(saved)} from the same points")
+        # The hardest points are replayed, so judge against what the current harness did from exactly there, not against a fixed bar.
+        return f"quick test of {what}: {good} of {len(saved)} good, the current harness had {was}.\n  " + "\n  ".join(bad) if good < was else ""
 
     @staticmethod
     def errors(s: Score) -> str:

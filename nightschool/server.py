@@ -94,6 +94,7 @@ class Server:
         if not model.exists():
             raise FileNotFoundError(f"student model missing: {model}")
         log = DATA / "server.log"
+        DATA.mkdir(parents=True, exist_ok=True)  # a fresh clone has no data/ yet
         self.logf = open(log, "wb")
         cmd = [str(_resolve(self.p["server"])), "-m", str(model), "-c", str(self.ctx), "--host", "127.0.0.1",
                "--port", str(self.p["port"]), *self.p["args"]]

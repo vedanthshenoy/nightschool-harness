@@ -1,0 +1,224 @@
+tools:
+  inspect_csv:
+    desc: "Describe the CSV files in the folder: columns, date formats, odd values"
+    args: {}
+  save_function:
+    desc: "Add one function to the script, or replace the function with the same name. code is the full Python text of the function. Saving main also runs the script"
+    args: {name: string, code: string}
+  cross_check:
+    desc: "Recalculate the totals from the raw rows without the script and compare them with the JSON"
+    args: {}
+
+steps:
+  - id: look
+    auto: inspect_csv
+
+  - id: setup
+    goal: |
+      Create summarize.py with write_file. (Use another script name only if the detail file_names_and_invocation names one.)
+      Write exactly these lines and replace every <...> using the CSV facts in the notes:
+
+      import csv
+      import json
+      import sys
+      from datetime import datetime
+      from decimal import Decimal, InvalidOperation
+
+      INPUT_FILE = "<name of the CSV file>"
+      OUTPUT_FILE = "summary.json"
+      DATE_COL = "<header of the date column>"
+      GROUP_COL = "<header of the column to group by>"
+      VALUE_COL = "<header of the number column to add up>"
+      GROUPS_KEY = "<plural of GROUP_COL in lower case, like category -> categories, region -> regions>"
+      DATE_FORMATS = ["%Y-%m-%d", "%d/%m/%Y"]
+
+      Rules:
+      1. Copy the headers exactly as the notes show them. Choose the columns the user asked for.
+      2. If the notes or the detail slash_date_order say month-first, use "%m/%d/%Y" instead of "%d/%m/%Y".
+      3. Change OUTPUT_FILE only if the request names another output file.
+      4. Stop after the DATE_FORMATS line. Write no functions: later steps add them. Then call finish.
+    tools: [write_file, read_file]
+    max_turns: 7
+    check: check_setup
+    retries: 3
+    tries: 3
+
+  - id: parse_month
+    goal: |
+      Add one function to the script with save_function(name="parse_month", code=...).
+      The imports and constants already exist in the script. Do not repeat them.
+
+      def parse_month(text):
+      1. Strip spaces from text.
+      2. Loop over DATE_FORMATS. Inside try, parse with datetime.strptime(text, fmt) and return the result's strftime("%Y-%m").
+      3. On ValueError, continue with the next format.
+      4. After the loop, return None.
+
+      Examples: parse_month(" 2026-10-05 ") -> "2026-10"    parse_month("2026-11-31") -> None
+      Then call finish. It tests the function.
+    tools: [save_function, read_file]
+    max_turns: 8
+    check: check_parse_month
+    retries: 3
+    tries: 3
+
+  - id: parse_amount
+    goal: |
+      Add one function to the script with save_function(name="parse_amount", code=...).
+      The imports and constants already exist in the script. Do not repeat them.
+
+      def parse_amount(text):
+      1. Strip spaces from text and remove every comma.
+      2. Inside try, make number = Decimal(text). On InvalidOperation return None.
+      3. If number.is_finite() is false, return None.
+      4. Return number. It stays a Decimal, never a float.
+
+      Examples: parse_amount(" 2,512.58 ") -> Decimal("2512.58")    parse_amount("abc") -> None    parse_amount("") -> None
+      Then call finish. It tests the function.
+    tools: [save_function, read_file]
+    max_turns: 8
+    check: check_parse_amount
+    retries: 3
+    tries: 3
+
+  - id: check_row
+    goal: |
+      Add one function to the script with save_function(name="check_row", code=...).
+      The constants, parse_month(text) and parse_amount(text) already exist. Do not repeat them.
+
+      def check_row(row):
+      row is a dict of header -> text. Short rows lack some keys, so always read with row.get(COLUMN, "").
+      It always returns 4 values: (month, group, amount, reason).
+      1. date_text = row.get(DATE_COL, "").strip(), group = row.get(GROUP_COL, "").strip().title(), value_text = row.get(VALUE_COL, "").strip()
+      2. month = parse_month(date_text). If month is None, return None, None, None, f"invalid {DATE_COL} {date_text!r}"
+      3. If group is empty, return None, None, None, f"missing {GROUP_COL}"
+      4. If value_text is empty, return None, None, None, f"missing {VALUE_COL}"
+      5. amount = parse_amount(value_text). If amount is None, return None, None, None, f"invalid {VALUE_COL} {value_text!r}"
+      6. Return month, group, amount, None
+
+      Example result for a good row: ("2026-10", "Software", Decimal("1908.62"), None)
+      If the details category_normalization or bad_row_handling ask for something else, follow them.
+      Then call finish. It tests the function.
+    tools: [save_function, read_file]
+    max_turns: 8
+    check: check_check_row
+    retries: 3
+    tries: 3
+
+  - id: read_rows
+    goal: |
+      Add one function to the script with save_function(name="read_rows", code=...).
+      The imports already exist in the script. Do not repeat them.
+
+      def read_rows(path):
+      1. rows = []
+      2. Open path with newline="" and encoding="utf-8-sig".
+      3. reader = csv.reader(f). Use csv.reader, not DictReader.
+      4. header = the first row, next(reader, []), with every name stripped.
+      5. Loop: for values in reader. If every value is empty or only spaces, continue.
+      6. Otherwise append the pair (reader.line_num, dict(zip(header, values))) to rows.
+      7. Return rows.
+
+      Example: a file with the lines "day,kind,price" / "2026-10-05,Food,5" / an empty line / "2026-10-06,Rent" gives
+      [(2, {"day": "2026-10-05", "kind": "Food", "price": "5"}), (4, {"day": "2026-10-06", "kind": "Rent"})]
+      Then call finish. It tests the function.
+    tools: [save_function, read_file]
+    max_turns: 8
+    check: check_read_rows
+    retries: 3
+    tries: 3
+
+  - id: add_up
+    goal: |
+      Add one function to the script with save_function(name="add_up", code=...).
+      check_row(row) already exists and returns (month, group, amount, reason). reason is None for a good row.
+
+      def add_up(rows):
+      rows is a list of pairs (line, row).
+      1. Start with groups = {}, used = 0, skipped = []
+      2. Loop: for line, row in rows. Call month, group, amount, reason = check_row(row)
+      3. If reason is not None: append the pair (line, reason) to skipped and continue.
+      4. key = (month, group). If key is not in groups, set groups[key] = [Decimal("0"), 0]
+      5. Add amount to groups[key][0], add 1 to groups[key][1], add 1 to used.
+      6. After the loop, return groups, used, skipped
+
+      Example result: ({("2026-10", "Food"): [Decimal("15.5"), 2]}, 2, [(4, "missing amount")])
+      Then call finish. It tests the function.
+    tools: [save_function, read_file]
+    max_turns: 8
+    check: check_add_up
+    retries: 3
+    tries: 3
+
+  - id: build_output
+    goal: |
+      Add one function to the script with save_function(name="build_output", code=...).
+      The constant GROUPS_KEY already exists. Use it without quotes.
+
+      def build_output(groups):
+      groups looks like {("2026-10", "Food"): [Decimal("15.5"), 2]}. The list is [total, count].
+      1. result = {}
+      2. Loop: for month, group in sorted(groups). Inside: total, count = groups[(month, group)]
+      3. If month is not in result, set result[month] = {"total": Decimal("0"), GROUPS_KEY: {}}
+      4. Add total to result[month]["total"].
+      5. Set result[month][GROUPS_KEY][group] = {"total": float(total), "count": count}
+      6. After that loop, a second loop: for month in result, set result[month]["total"] = float(result[month]["total"])
+      7. Return result.
+
+      Example result: {"2026-10": {"total": 15.5, GROUPS_KEY: {"Food": {"total": 15.5, "count": 2}}}}
+      If the details output_structure or metrics ask for something else, follow them (average = total / count).
+      Then call finish. It tests the function.
+    tools: [save_function, read_file]
+    max_turns: 8
+    check: check_build_output
+    retries: 3
+    tries: 3
+
+  - id: main
+    goal: |
+      Add the last function to the script with save_function(name="main", code=...).
+      The imports, the constants, read_rows, add_up and build_output already exist. Do not repeat them.
+
+      def main():
+      1. in_path = sys.argv[1] if len(sys.argv) > 1 else INPUT_FILE
+      2. out_path = sys.argv[2] if len(sys.argv) > 2 else OUTPUT_FILE
+      3. groups, used, skipped = add_up(read_rows(in_path))
+      4. text = json.dumps(build_output(groups), indent=2, ensure_ascii=False)
+      5. Write the file with exactly these two lines. Use print, not f.write:
+         with open(out_path, "w", encoding="utf-8") as f:
+             print(text, file=f)
+      6. print(f"Wrote {out_path}: {used} rows used, {len(skipped)} skipped")
+      7. Loop: for line, reason in skipped, print(f"  line {line}: {reason}")
+
+      In the same code, below the function and not indented, add:
+      if __name__ == "__main__":
+          main()
+
+      Saving main also runs the script, writes the JSON file and shows you what was printed.
+      Then call finish. It tests the whole script.
+    tools: [save_function]
+    max_turns: 10
+    check: check_main
+    retries: 4
+    tries: 3
+
+  - id: recalculate
+    auto: cross_check
+
+  - id: report
+    goal: |
+      The script is finished. Do not change any file.
+      1. Read the output JSON once with read_file.
+      2. Call finish. Its summary is the final message to the user, so write it for the user.
+
+      Copy all numbers from the cross-check note. The message contains, in this order:
+      - one sentence: which script and which JSON file were made
+      - a table: month, total, rows
+      - what was normalized automatically
+      - every skipped row with its line number and reason
+      - the sum of valid amounts left out because of a bad date or group
+      - the result of the cross-check. If it says DIFFERENT, say so plainly.
+      - how to run the script again
+    tools: [read_file]
+    max_turns: 5
+    tries: 2

@@ -1,0 +1,40 @@
+slots:
+  bad_row_handling:
+    question: Should bad rows be skipped and reported, repaired, or stop the run?
+    default: Skip them, keep going, and print each one's line number and reason to
+      the console; do not put them in the JSON.
+    risk: high
+  slash_date_order:
+    question: Are slash dates like 05/10/2026 day-first or month-first?
+    default: Day-first (DD/MM/YYYY), confirmed by values in the file whose first number
+      is above 12; re-check this evidence in each new file.
+    risk: high
+  output_structure:
+    question: What shape should the JSON have?
+    default: Object keyed by YYYY-MM, each with total and a categories object of name
+      to {total, count}; months and categories sorted ascending.
+    risk: high
+  column_mapping:
+    question: Which columns hold the date, the group and the value?
+    default: Read them from the CSV header (date, category and amount in the original);
+      ask only if several columns could fit.
+    risk: high
+  metrics:
+    question: Which figures are needed for each group?
+    default: Sum and row count per category, plus a total per month; no averages or
+      grand total.
+    risk: low
+  category_normalization:
+    question: Should category variants differing only in case or surrounding spaces
+      be merged?
+    default: Yes, trim and title-case; do not merge different spellings or synonyms.
+    risk: low
+  file_names_and_invocation:
+    question: What should the script and output be called, and how is it run?
+    default: summarize.py beside the CSV, writing summary.json; optional positional
+      arguments for input and output paths.
+    risk: low
+  language:
+    question: Which language and dependencies should the script use?
+    default: Python 3, standard library only.
+    risk: low

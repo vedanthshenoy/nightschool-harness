@@ -1,13 +1,8 @@
 {
-  "version": "v005",
-  "promoted": "2026-12-15 00:44",
+  "version": "v009",
+  "promoted": "2026-12-15 10:27",
   "original": "3/3",
-  "unseen": "8/9",
-  "exam_on": {
-    "profile": "own-a-drafts",
-    "original": "3/3",
-    "unseen": "8/9",
-    "median_minutes": 4.3,
-    "when": "2026-12-15 06:24"
-  }
+  "unseen": "9/9",
+  "other_misses": 0,
+  "minutes": 3.9
 }

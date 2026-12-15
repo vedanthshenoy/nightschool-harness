@@ -225,7 +225,7 @@ def cmd_eval(a) -> int:
             ok = lambda k: sum(k not in s.faults for s in r)
             mid = sorted(s.minutes for s in r)[len(r) // 2]
             where = "" if d.parent.name == "runs" else "@" + d.parent.name[5:]
-            print(f"{d.name + where + ('*' if d.name == active and not where else ''):14}{len(r):>1}{sum(s.full for s in r):>9}{sum(s.done for s in r):>10}{ok('words'):>7}"
+            print(f"{d.name + where + ('*' if d.name == active else ''):14}{len(r):>1}{sum(s.full for s in r):>9}{sum(s.done for s in r):>10}{ok('words'):>7}"
                   f"{ok('questions'):>11}{ok('message'):>9}{ok('clean'):>7}{mid:>12.1f}")
             if d.name == active:
                 todo = goal.gaps(r)

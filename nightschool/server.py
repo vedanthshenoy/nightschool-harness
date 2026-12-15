@@ -1,13 +1,16 @@
-"""Start llama-server from engine/profile.json and talk to it. The profile is the only contract with the engine track."""
+"""Start llama-server from the model profile and talk to it.
+
+The profile is the only contract with nightschool-engine, which picks the model and tunes the settings (`nsengine tune --profile`).
+It is read from $NIGHTSCHOOL_PROFILE, or engine/profile.json. Relative paths in it are taken from engine/."""
 from __future__ import annotations
 
 import json
-import msvcrt
 import os
 import subprocess
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from .paths import DATA, ENGINE, read_json
 
@@ -20,31 +23,58 @@ class ServerDown(RuntimeError):
     """The engine failed, not the student. Such an attempt must never be scored."""
 
 
+def profile_path() -> Path:
+    return Path(os.environ.get("NIGHTSCHOOL_PROFILE", ENGINE / "profile.json"))
+
+
+def lock_path() -> Path:
+    """Shared with nightschool-engine, so a benchmark never runs while a night is using the GPU."""
+    return Path(os.environ.get("NIGHTSCHOOL_GPU_LOCK", Path.home() / ".nightschool-gpu.lock"))
+
+
 class GpuLock:
     """One GPU user at a time: the night loop or the engine benchmarks. Freed by the OS if the process dies."""
 
-    def __init__(self):
-        DATA.mkdir(parents=True, exist_ok=True)
-        self.f = open(DATA / "gpu.lock", "a+")
+    def __init__(self, path: Path | None = None):
+        self.path = Path(path or lock_path())
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.f = open(self.path, "a+")
 
     def __enter__(self):
         try:
-            self.f.seek(0)
-            msvcrt.locking(self.f.fileno(), msvcrt.LK_NBLCK, 1)
+            if os.name == "nt":
+                import msvcrt
+                self.f.seek(0)
+                msvcrt.locking(self.f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as e:
             self.f.close()
-            raise GpuBusy("another nightschool run or benchmark is using the GPU") from e
+            raise GpuBusy("another nightschool run or engine benchmark is using the GPU") from e
         return self
 
     def __exit__(self, *a):
-        self.f.seek(0)
-        msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
+        if os.name == "nt":
+            import msvcrt
+            self.f.seek(0)
+            msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(self.f.fileno(), fcntl.LOCK_UN)
         self.f.close()
+
+
+def _resolve(v: str) -> Path:
+    p = Path(v)
+    return p if p.is_absolute() else ENGINE / p
 
 
 class Server:
     def __init__(self, profile: dict | None = None):
-        self.p = profile or read_json(ENGINE / "profile.json")
+        self.p = profile or read_json(profile_path())
+        if not self.p:
+            raise FileNotFoundError(f"no model profile at {profile_path()}: make one with nightschool-engine (`nsengine tune <model> --profile ...`)")
         self.url = f"http://127.0.0.1:{self.p['port']}"
         self.ctx = self.p["ctx"]
         self.proc = None
@@ -60,16 +90,16 @@ class Server:
         return self
 
     def _start(self):
-        model = ENGINE / self.p["model"]
+        model = _resolve(self.p["model"])
         if not model.exists():
             raise FileNotFoundError(f"student model missing: {model}")
         log = DATA / "server.log"
         self.logf = open(log, "wb")
-        cmd = [str(ENGINE / self.p["server"]), "-m", str(model), "-c", str(self.ctx), "--host", "127.0.0.1",
+        cmd = [str(_resolve(self.p["server"])), "-m", str(model), "-c", str(self.ctx), "--host", "127.0.0.1",
                "--port", str(self.p["port"]), *self.p["args"]]
         self.proc = subprocess.Popen(cmd, stdout=self.logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                      env={**os.environ, **self.p.get("env", {})},
-                                     creationflags=subprocess.CREATE_NO_WINDOW)
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         end = time.time() + 240
         while time.time() < end:
             if self.proc.poll() is not None:

@@ -5,7 +5,7 @@ building a **harness** around it: the instructions, the steps, the tools and the
 The next morning the small model does that kind of task on your laptop, without Claude, and without your files leaving the machine.
 
 Which model runs and with which settings is the job of the companion repo,
-nightschool-engine (the companion repo). It writes the model profile this repo reads.
+[nightschool-engine](https://github.com/vedanthshenoy/nightschool-engine). It writes the model profile this repo reads.
 
 ## How a night works
 Claude is the teacher, the small model is the student.
